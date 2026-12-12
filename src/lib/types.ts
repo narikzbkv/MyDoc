@@ -1,0 +1,81 @@
+export type Role = 'patient' | 'doctor';
+
+export interface User {
+  phone: string;
+  roles: Role[];
+  patientName: string | null;
+  doctorName: string | null;
+  doctorId: number | null;
+}
+
+export interface LoginResult {
+  token: string;
+  user: User;
+  otherRoleAvailable: Role | null;
+}
+
+export interface Clinic { id: number; name: string; legalName: string; hasRecords: boolean }
+
+export interface Appointment {
+  id: number;
+  branchId: number;
+  branchName: string;
+  patientId: number;
+  patientName?: string;
+  doctorId: number;
+  doctorName: string;
+  doctorPosition: string;
+  services: { id: number; name: string; cost: number; duration: number; categoryId?: number }[];
+  start: number;
+  end: number;
+  date: string;
+  timeFrom: string;
+  timeTo: string;
+  status: number;
+  statusLabel: string;
+  cancelled: boolean;
+  upcoming: boolean;
+  totalCost: number;
+  durationMin: number;
+}
+
+export interface ProtocolField {
+  label: string;
+  type: string;
+  options: string[];
+  unit?: string;
+  template?: string;
+  flags: string;
+  value: string;
+}
+export interface ProtocolGroup { num: number; name: string; fields: ProtocolField[] }
+export interface Protocol {
+  id: string;
+  source: 'mydoc' | 'app';
+  syncStatus: 'synced' | 'pending_api';
+  title: string;
+  patientId: number;
+  doctorId: number;
+  doctorName: string;
+  branchId: number;
+  branchName: string;
+  createdAt: number;
+  date: string;
+  recordId?: number;
+  groups: ProtocolGroup[];
+}
+export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
+
+export interface BookingService {
+  id: number; cat_id: number; name: string; cost: number; minCost: number; maxCost: number; duration: number;
+  slots_count: number; first_date: string;
+}
+export interface BookingStaff {
+  id: number; fullname: string; position: string; photo: string | null; reviews_count: number;
+  rating: number | null; duration: number | null; cost: number | null;
+}
+
+export interface FinanceBranch {
+  branchId: number; branchName: string; paidTotal: number; bonusPaid: number; refunds: number; due: number;
+  payments: { id: number; date: string; amount: number; method: string; type: string; cancelled: boolean; recordId: number; hasCheck: boolean }[];
+}

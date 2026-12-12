@@ -1,0 +1,65 @@
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+const parse = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day));
+};
+
+export const fmtDate = (d: string) => {
+  const x = parse(d);
+  return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
+};
+export const fmtDateShort = (d: string) => {
+  const x = parse(d);
+  return `${x.getUTCDate()} ${MONTHS_SHORT[x.getUTCMonth()]}`;
+};
+export const weekday = (d: string) => WEEKDAYS[parse(d).getUTCDay()];
+export const dayNum = (d: string) => parse(d).getUTCDate();
+
+export const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ')} ₸`;
+
+export const fmtPhone = (p: string) => {
+  const d = p.replace(/\D/g, '');
+  if (d.length !== 11) return p;
+  return `+${d[0]} ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}`;
+};
+
+/** Маска ввода +7 XXX XXX XX XX: принимает любые цифры, возвращает 10 цифр после 7. */
+export const phoneInput = (v: string) => {
+  let d = v.replace(/\D/g, '');
+  if (d.length > 10 && (d.startsWith('7') || d.startsWith('8'))) d = d.slice(1);
+  return d.slice(0, 10);
+};
+export const phoneMask = (d: string) =>
+  [d.slice(0, 3), d.slice(3, 6), d.slice(6, 8), d.slice(8, 10)].filter(Boolean).join(' ');
+
+/** YYYY-MM-DD в часовом поясе клиник (Asia/Almaty, UTC+5). */
+export const todayKz = (offsetDays = 0) => {
+  const d = new Date(Date.now() + 5 * 3600 * 1000 + offsetDays * 86400000);
+  return d.toISOString().slice(0, 10);
+};
+export const addDays = (date: string, n: number) => {
+  const d = parse(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+export function relative(startTs: number) {
+  const diff = startTs - Date.now() / 1000;
+  if (diff < 0) return 'идёт сейчас';
+  const h = Math.floor(diff / 3600);
+  if (h < 1) return `через ${Math.max(1, Math.round(diff / 60))} мин`;
+  if (h < 24) return `через ${h} ч`;
+  const days = Math.round(h / 24);
+  return `через ${days} ${days === 1 ? 'день' : days < 5 ? 'дня' : 'дней'}`;
+}
+
+export const initials = (fio: string) =>
+  fio
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0] ?? '')
+    .join('')
+    .toUpperCase();

@@ -1,0 +1,154 @@
+import { useFocusEffect } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { api, setToken, setUnauthorizedHandler } from './api';
+import { storage } from './storage';
+import type { Clinic, LoginResult, Role, User } from './types';
+
+interface AuthState {
+  ready: boolean;
+  user: User | null;
+  role: Role | null;
+  /** Выбранная клиника — отдельно для каждой роли, данные разных клиник не смешиваются. */
+  clinicId: Record<Role, number | null>;
+  otherRoleAvailable: Role | null;
+  applyLogin: (r: LoginResult, role: Role) => Promise<void>;
+  switchRole: (role: Role) => Promise<void>;
+  selectClinic: (role: Role, id: number) => void;
+  logout: () => Promise<void>;
+}
+
+const Ctx = createContext<AuthState | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<Role | null>(null);
+  const [clinicId, setClinicId] = useState<Record<Role, number | null>>({ patient: null, doctor: null });
+  const [otherRoleAvailable, setOther] = useState<Role | null>(null);
+
+  const logout = useCallback(async () => {
+    setToken(null);
+    setUser(null);
+    setRole(null);
+    setOther(null);
+    setClinicId({ patient: null, doctor: null });
+    await storage.remove('session');
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void logout();
+    });
+    (async () => {
+      try {
+        const raw = await storage.get('session');
+        if (raw) {
+          const saved = JSON.parse(raw) as { token: string; role: Role };
+          setToken(saved.token);
+          const me = await api<User>('/me');
+          setUser(me);
+          setRole(me.roles.includes(saved.role) ? saved.role : me.roles[0]);
+        }
+      } catch {
+        // сессия недействительна или нет сети — покажем экран входа
+        setToken(null);
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [logout]);
+
+  const applyLogin = useCallback(async (r: LoginResult, nextRole: Role) => {
+    setToken(r.token);
+    setUser(r.user);
+    setRole(nextRole);
+    setOther(r.otherRoleAvailable);
+    await storage.set('session', JSON.stringify({ token: r.token, role: nextRole }));
+  }, []);
+
+  const switchRole = useCallback(
+    async (next: Role) => {
+      if (!user?.roles.includes(next)) return;
+      setRole(next);
+      const raw = await storage.get('session');
+      if (raw) await storage.set('session', JSON.stringify({ ...JSON.parse(raw), role: next }));
+    },
+    [user],
+  );
+
+  const selectClinic = useCallback((r: Role, id: number) => setClinicId((c) => ({ ...c, [r]: id })), []);
+
+  const value = useMemo(
+    () => ({ ready, user, role, clinicId, otherRoleAvailable, applyLogin, switchRole, selectClinic, logout }),
+    [ready, user, role, clinicId, otherRoleAvailable, applyLogin, switchRole, selectClinic, logout],
+  );
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useAuth() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useAuth outside AuthProvider');
+  return v;
+}
+
+/** Клиники текущей роли + выбранная клиника (по умолчанию — первая, где есть данные). */
+export function useClinics(r: Role) {
+  const { clinicId, selectClinic } = useAuth();
+  const q = useApi<Clinic[]>(`/clinics?role=${r}`);
+  const list = q.data ?? [];
+  const selected = list.find((c) => c.id === clinicId[r]) ?? list[0] ?? null;
+  return { ...q, list, selected, select: (id: number) => selectClinic(r, id) };
+}
+
+/* ---------- простой хук загрузки данных ---------- */
+
+export function useApi<T>(path: string | null, opts: { refetchOnFocus?: boolean } = {}) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(Boolean(path));
+  const [refreshing, setRefreshing] = useState(false);
+  const seq = useRef(0);
+
+  const load = useCallback(
+    async (mode: 'initial' | 'refresh' | 'silent' = 'initial') => {
+      if (!path) return;
+      const id = ++seq.current;
+      if (mode === 'initial') setLoading(true);
+      if (mode === 'refresh') setRefreshing(true);
+      try {
+        const d = await api<T>(path);
+        if (id === seq.current) {
+          setData(d);
+          setError(null);
+        }
+      } catch (e) {
+        if (id === seq.current) setError((e as Error).message);
+      } finally {
+        if (id === seq.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [path],
+  );
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- загрузка данных при смене адреса
+    void load('initial');
+  }, [load]);
+
+  const first = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (first.current) {
+        first.current = false;
+        return;
+      }
+      if (opts.refetchOnFocus) void load('silent');
+    }, [load, opts.refetchOnFocus]),
+  );
+
+  return { data, error, loading, refreshing, reload: () => load('initial'), refresh: () => load('refresh') };
+}

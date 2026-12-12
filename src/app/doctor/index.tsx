@@ -1,0 +1,91 @@
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Pressable, View } from 'react-native';
+
+import { useApi, useAuth, useClinics } from '@/lib/auth';
+import { addDays, dayNum, fmtDate, todayKz, weekday } from '@/lib/format';
+import type { Appointment } from '@/lib/types';
+import { Card, Empty, ErrorState, Loading, Row, Screen, ScrollChips, Section, T } from '@/ui/components';
+import { AppointmentCard, ClinicSwitcher } from '@/ui/domain';
+import { colors, radius } from '@/ui/theme';
+
+interface Schedule {
+  date: string;
+  appointments: Appointment[];
+  summary: { total: number; cancelled: number; done: number; minutes: number };
+  workHours: { from: number; to: number }[];
+}
+
+function Stat({ value, label }: { value: string | number; label: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: 'center' }}>
+      <T variant="h2" color="#fff">{value}</T>
+      <T variant="small" color="#C9D2E6">{label}</T>
+    </View>
+  );
+}
+
+export default function DoctorSchedule() {
+  const { user } = useAuth();
+  const clinics = useClinics('doctor');
+  const clinic = clinics.selected;
+  const [date, setDate] = useState(todayKz());
+  const days = useMemo(() => Array.from({ length: 17 }, (_, i) => addDays(todayKz(), i - 3)), []);
+  const q = useApi<Schedule>(clinic ? `/doctor/schedule?branch_id=${clinic.id}&date=${date}` : null, { refetchOnFocus: true });
+  const isToday = date === todayKz();
+
+  return (
+    <Screen edges={['top']} refreshing={q.refreshing} onRefresh={q.refresh}>
+      <View style={{ marginTop: 8 }}>
+        <T variant="small">Кабинет врача</T>
+        <T variant="h1">{user?.doctorName}</T>
+      </View>
+
+      {clinics.loading ? <Loading text="Загружаем доступные клиники…" /> : null}
+      {clinics.error ? <ErrorState message={clinics.error} onRetry={clinics.reload} /> : null}
+      <ClinicSwitcher clinics={clinics.list} selectedId={clinic?.id} onSelect={clinics.select} />
+
+      <ScrollChips>
+        {days.map((d) => {
+          const active = d === date;
+          return (
+            <Pressable
+              key={d}
+              onPress={() => setDate(d)}
+              style={{ width: 52, paddingVertical: 9, borderRadius: radius.md, alignItems: 'center', backgroundColor: active ? colors.navy : '#fff', borderWidth: 1, borderColor: active ? colors.navy : d === todayKz() ? colors.rose : colors.border }}
+            >
+              <T variant="small" color={active ? '#C9D2E6' : colors.muted}>{weekday(d)}</T>
+              <T variant="h3" color={active ? '#fff' : colors.text}>{dayNum(d)}</T>
+            </Pressable>
+          );
+        })}
+      </ScrollChips>
+
+      {q.data ? (
+        <Card style={{ backgroundColor: colors.navy }}>
+          <T variant="small" color="#C9D2E6">{isToday ? 'Сегодня' : fmtDate(date)} · {clinic?.name}</T>
+          <Row style={{ marginTop: 6 }}>
+            <Stat value={q.data.summary.total} label="приёмов" />
+            <Stat value={q.data.summary.done} label="пришли" />
+            <Stat value={`${Math.round(q.data.summary.minutes / 6) / 10} ч`} label="загрузка" />
+            <Stat value={q.data.summary.cancelled} label="отмен" />
+          </Row>
+        </Card>
+      ) : null}
+
+      <Section title="Записи пациентов">
+        {q.loading && !q.data ? <Loading /> : null}
+        {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}
+        {q.data && !q.data.appointments.length ? <Empty icon="cafe-outline" title="Записей нет" text="На выбранный день в этой клинике приёмов нет." /> : null}
+        {q.data?.appointments.map((a) => (
+          <AppointmentCard
+            key={a.id}
+            a={a}
+            showPatient
+            onPress={() => router.push({ pathname: '/doctor-patient/[id]', params: { id: String(a.patientId), branchId: String(a.branchId), recordId: String(a.id) } })}
+          />
+        ))}
+      </Section>
+    </Screen>
+  );
+}
