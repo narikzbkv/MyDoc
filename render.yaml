@@ -1,0 +1,31 @@
+# Render Blueprint: веб-версия MyDoc + BFF (API-роуты) одним Node-сервисом на бесплатном плане.
+# Секреты (sync: false) вводятся в панели Render при создании сервиса и в репозиторий не попадают.
+services:
+  - type: web
+    name: mydoc
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci --include=dev && npx expo export -p web
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PATIENT_AUTH_MODE
+        value: cab
+      - key: OTP_DEMO
+        value: "1"
+      - key: MYDOC_MIN_INTERVAL_MS
+        value: "700"
+      - key: MYDOC_API_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DOCTOR_DEMO_PASSWORD
+        sync: false
+      - key: DEMO_PATIENT_LOGINS
+        sync: false
