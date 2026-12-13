@@ -10,6 +10,12 @@ import { HttpError } from './http';
  */
 export async function verifyPatientPassword(phone: string, password: string): Promise<boolean> {
   if (config.patientAuthMode === 'demo') return true;
+  const demo = config.demoPatientLogins.get(phone);
+  if (demo) {
+    const a = Buffer.from(password);
+    const b = Buffer.from(demo);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
   const body = new URLSearchParams({
     cl_prefix_value: phone.slice(0, 1),
     cl_phone: phone.slice(1),

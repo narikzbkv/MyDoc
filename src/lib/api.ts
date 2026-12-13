@@ -14,7 +14,8 @@ function resolveBase(): string {
   if (Platform.OS === 'web') return '';
   const host = Constants.expoConfig?.hostUri;
   if (host) {
-    const secure = /exp\.direct|ngrok|trycloudflare/.test(host);
+    // Туннели Expo (exp.direct, *.on.expo.app) и прочие публичные хосты — только https; LAN-адрес с портом — http.
+    const secure = /exp\.direct|expo\.app|ngrok|trycloudflare/.test(host) || !/:\d+$/.test(host.replace(/\/$/, ""));
     return `${secure ? 'https' : 'http'}://${host.replace(/\/$/, '')}`;
   }
   return '';
