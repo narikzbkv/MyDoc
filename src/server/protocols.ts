@@ -45,11 +45,37 @@ export interface Protocol {
   date: string;
   recordId?: number;
   groups: ProtocolGroup[];
+  media?: ProtocolMedia[];
 }
 
 export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
 
 const CHOICE_TYPES = new Set(['select', 'select2', 'radio', 'checkbox']);
+
+export interface ProtocolMedia { url: string; kind: 'image' | 'video' | 'file'; name: string }
+
+const MEDIA_RE = /(?:src|href)\s*=\s*["']([^"']+\.(?:jpe?g|png|webp|gif|bmp|dcm|mp4|mov|webm|avi|pdf))(?:\?[^"']*)?["']/gi;
+
+/**
+ * Снимки и видео исследований (УЗИ и др.) берутся из хранилища MyDoc: ссылки внутри протокола осмотра.
+ * Отдельного хранилища в приложении нет — показываем то, что опубликовано в МИС, привязанным к протоколу.
+ */
+export function extractMedia(html: string): ProtocolMedia[] {
+  const base = process.env.MYDOC_FILES_BASE || '';
+  const out: ProtocolMedia[] = [];
+  for (const m of String(html ?? '').matchAll(MEDIA_RE)) {
+    let url = m[1];
+    if (!/^https?:\/\//i.test(url)) {
+      if (!base) continue;
+      url = new URL(url.replace(/^\/+/, ''), base.endsWith('/') ? base : `${base}/`).toString();
+    }
+    if (!url.startsWith('https://')) continue;
+    const ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? '';
+    const kind = /mp4|mov|webm|avi/.test(ext) ? 'video' : /pdf|dcm/.test(ext) ? 'file' : 'image';
+    if (!out.some((x) => x.url === url)) out.push({ url, kind, name: decodeURIComponent(url.split('/').pop() ?? '') });
+  }
+  return out;
+}
 
 export function htmlToText(html: string) {
   return String(html ?? '')
@@ -123,6 +149,7 @@ export async function rowsToProtocols(rows: SeeingRow[]): Promise<Protocol[]> {
         createdAt: r.create_date,
         date: almaty(r.create_date).date,
         groups,
+        media: (r.details || []).flatMap((d) => extractMedia(d.data)),
       };
     });
 }

@@ -59,5 +59,6 @@ export const POST = handler(async (req) => {
   invalidate('/patients');
 
   const session = mergeSession(req, { phone, roles: ['patient'], patientIds: [r.Data.id], patientName: r.Data.fio || fio });
+  session.active = 'patient';
   return { token: issueToken(session), user: publicUser(session), otherRoleAvailable: null, created: true };
 });

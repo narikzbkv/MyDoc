@@ -5,8 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useApi, useClinics } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import type { Appointment, Protocol } from '@/lib/types';
-import { Card, Empty, ErrorState, Icon, IconBubble, Loading, Notice, Row, Screen, T, type IconName } from '@/ui/components';
-import { AppointmentCard, ProtocolCard } from '@/ui/domain';
+import { Card, Empty, ErrorState, Icon, IconBubble, Loading, Row, Screen, T, type IconName } from '@/ui/components';
+import { AppointmentCard, assignDocs, ProtocolCard } from '@/ui/domain';
 import { AppHeader } from '@/ui/header';
 import { colors, radius } from '@/ui/theme';
 
@@ -34,6 +34,7 @@ export default function Records() {
 
   const prots = (protocols.data ?? []).filter((p) => p.branchId === clinic?.id);
   const visits = (appts.data?.past ?? []).filter((a) => a.branchId === clinic?.id && !a.cancelled);
+  const visitDocs = assignDocs(appts.data?.past ?? [], protocols.data);
   const labVisits = [...(appts.data?.upcoming ?? []), ...(appts.data?.past ?? [])].filter(
     (a) => a.branchId === clinic?.id && !a.cancelled && a.services.some((s) => LAB.test(s.name)),
   );
@@ -71,7 +72,7 @@ export default function Records() {
       {error ? <ErrorState message={error} onRetry={() => { protocols.reload(); appts.reload(); }} /> : null}
 
       {tab === 'visits' && appts.data ? (
-        visits.length ? visits.map((a) => <AppointmentCard key={a.id} a={a} onPress={() => router.push(`/appointment/${a.id}`)} />) : <Empty icon="stethoscope" title="Пока нет прошедших приёмов" text={clinic?.name} />
+        visits.length ? visits.map((a) => <AppointmentCard key={a.id} a={a} docs={visitDocs.get(a.id)} onDoc={(p) => router.push(`/protocol/${p.id}`)} onPress={() => router.push(`/appointment/${a.id}`)} />) : <Empty icon="stethoscope" title="Пока нет прошедших приёмов" text={clinic?.name} />
       ) : null}
 
       {tab === 'protocols' && protocols.data ? (
@@ -80,7 +81,6 @@ export default function Records() {
 
       {tab === 'analyses' && appts.data ? (
         <>
-          <Notice icon="flask" text="Здесь — сдачи анализов и заключения по ним. Бланки лаборатории появятся, когда MyDoc откроет API результатов." />
           {labProts.map((p) => <ProtocolCard key={p.id} p={p} onPress={() => router.push(`/protocol/${p.id}`)} />)}
           {labVisits.map((a) => <AppointmentCard key={a.id} a={a} onPress={() => router.push(`/appointment/${a.id}`)} />)}
           {!labProts.length && !labVisits.length ? <Empty icon="test-tubes" title="Анализов пока нет" /> : null}
@@ -89,7 +89,6 @@ export default function Records() {
 
       {tab === 'docs' && protocols.data ? (
         <>
-          <Notice icon="download" text="Любое заключение можно скачать в PDF или отправить — откройте документ и нажмите «Скачать PDF»." />
           {prots.length ? (
             prots.map((p) => (
               <Card key={p.id} onPress={() => router.push(`/protocol/${p.id}`)}>

@@ -15,6 +15,8 @@ export interface Session {
   doctorName?: string;
   /** Руководитель / администратор клиники — доступна аналитика по всем врачам. */
   manager?: boolean;
+  /** Выбранный кабинет: при двух ролях сервер пускает только к данным активной роли. */
+  active?: Role;
   exp: number;
 }
 
@@ -47,6 +49,9 @@ export function requireSession(req: Request, role?: Role): Session {
   if (!s) throw new HttpError(401, 'Сессия истекла. Войдите снова.');
   if (role && !s.roles.includes(role)) throw new HttpError(403, 'Нет прав для этой роли');
   if (role === 'doctor' && !s.doctorId) throw new HttpError(403, 'Нет прав врача');
+  if (role && s.active && s.active !== role) {
+    throw new HttpError(403, role === 'doctor' ? 'Перейдите в кабинет врача' : 'Перейдите в кабинет пациента');
+  }
   return s;
 }
 

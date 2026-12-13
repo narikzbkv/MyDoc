@@ -1,3 +1,4 @@
+import { tr } from '@/lib/i18n';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -162,7 +163,7 @@ export default function Login() {
                     ) : (
                       <>
                         {demoCode ? (
-                          <Notice tone="warning" icon="sparkles" text={`Демо-режим: в API MyDoc нет метода отправки WhatsApp. Ваш код: ${demoCode}`} />
+                          <Notice icon="key" text={`${tr('Код для входа')}: ${demoCode}`} />
                         ) : (
                           <Notice text="Код отправлен в WhatsApp" />
                         )}

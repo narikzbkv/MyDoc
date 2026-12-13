@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
@@ -10,10 +10,12 @@ import { fmtDate } from '@/lib/format';
 import type { Protocol, ProtocolField, ProtocolTemplate } from '@/lib/types';
 import { Badge, Button, Card, Chip, ErrorState, Input, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { colors } from '@/ui/theme';
+import { MicButton, useDictation, type VoiceState } from '@/ui/voice';
 
 const CHOICE = new Set(['select', 'select2', 'radio']);
+const TEXTUAL = new Set(['textarea', 'input', 'text', 'mkb', '']);
 
-function FieldEditor({ f, value, onChange }: { f: ProtocolField; value: string; onChange: (v: string) => void }) {
+function FieldEditor({ f, value, onChange, mic }: { f: ProtocolField; value: string; onChange: (v: string) => void; mic?: ReactNode }) {
   if (CHOICE.has(f.type) && f.options.length) {
     return (
       <View style={{ gap: 8 }}>
@@ -58,7 +60,13 @@ function FieldEditor({ f, value, onChange }: { f: ProtocolField; value: string; 
   const placeholder = f.type === 'mkb' ? 'Код МКБ-10 и диагноз' : f.type === 'date' ? 'ДД.ММ.ГГГГ' : f.type === 'datetime' ? 'ДД.ММ.ГГГГ ЧЧ:ММ' : undefined;
   return (
     <View style={{ gap: 8 }}>
-      <Input label={f.label || undefined} value={value} onChangeText={onChange} multiline={multiline} placeholder={placeholder} />
+      {mic ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T variant="label" style={{ flex: 1 }}>{f.label}</T>
+          {mic}
+        </Row>
+      ) : null}
+      <Input label={mic ? undefined : f.label || undefined} value={value} onChangeText={onChange} multiline={multiline} placeholder={placeholder} />
       {f.suggestions?.length ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {f.suggestions.map((sug) => (
@@ -88,6 +96,10 @@ export default function ProtocolNew() {
   const [followDays, setFollowDays] = useState<number | null>(null);
   const [followNote, setFollowNote] = useState('');
   const [restored, setRestored] = useState(false);
+  // Голосовой ввод: в конкретное поле или «весь приём» — ИИ раскладывает диктовку по полям шаблона.
+  const [target, setTarget] = useState<{ gi: number; fi: number } | 'all' | null>(null);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [filling, setFilling] = useState(false);
   // Прошлые протоколы пациента — чтобы скопировать данные из предыдущего осмотра по тому же шаблону.
   const card = useApi<{ protocols: Protocol[] }>(editing ? null : `/doctor/patients/${p.patientId}`);
   const draftKey = (t: ProtocolTemplate) => `proto:${p.patientId}:${p.recordId ?? ''}:${t.id}`;
@@ -118,6 +130,53 @@ export default function ProtocolNew() {
       if (tpl && !editing) void saveDraft(draftKey(tpl), next);
       return next;
     });
+
+  const onDictated = async (text: string) => {
+    if (!tpl || !target) return;
+    if (target !== 'all') {
+      const cur = values[target.gi]?.[target.fi] ?? '';
+      setValue(target.gi, target.fi, cur.trim() ? `${cur.trim()} ${text}` : text);
+      setTarget(null);
+      return;
+    }
+    setFilling(true);
+    setVoiceNote(null);
+    try {
+      const fields = tpl.groups.flatMap((g, gi) =>
+        g.fields.map((f, fi) => ({ key: `${gi}.${fi}`, label: [g.name, f.label].filter(Boolean).join(' / ') || tr('Поле'), type: f.type || 'text', options: f.options })),
+      );
+      const r = await api<{ values: Record<string, string> }>('/ai/fill', { method: 'POST', body: { text, fields } });
+      const keys = Object.keys(r.values);
+      setValues((prev) => {
+        const next = prev.map((row, gi) => row.map((v, fi) => r.values[`${gi}.${fi}`] ?? v));
+        if (!editing) void saveDraft(draftKey(tpl), next);
+        return next;
+      });
+      setVoiceNote(keys.length ? tr('Заполнено полей по диктовке: {0}. Проверьте перед сохранением.', keys.length) : tr('Не удалось разобрать диктовку по полям — попробуйте подробнее.'));
+    } catch (e) {
+      setVoiceNote((e as Error).message);
+    } finally {
+      setFilling(false);
+      setTarget(null);
+    }
+  };
+  const dictation = useDictation((text) => void onDictated(text));
+  const micFor = (gi: number, fi: number) => {
+    const mine = typeof target === 'object' && target?.gi === gi && target?.fi === fi;
+    const state: VoiceState = mine ? dictation.state : 'idle';
+    return (
+      <MicButton
+        light
+        size={34}
+        state={state}
+        onPress={() => {
+          if (dictation.state !== 'idle' && !mine) return;
+          if (!mine) setTarget({ gi, fi });
+          void dictation.toggle();
+        }}
+      />
+    );
+  };
 
   const save = async () => {
     if (!tpl) return;
@@ -183,6 +242,25 @@ export default function ProtocolNew() {
                 ) : null}
               </Card>
               {restored ? <Notice icon="refresh" text="Восстановлен несохранённый черновик." /> : null}
+              <Card tone={colors.primarySoft} style={{ gap: 8 }}>
+                <Row gap={12}>
+                  <MicButton
+                    size={52}
+                    state={filling ? 'busy' : target === 'all' ? dictation.state : 'idle'}
+                    onPress={() => {
+                      if (dictation.state !== 'idle' && target !== 'all') return;
+                      if (target !== 'all') setTarget('all');
+                      void dictation.toggle();
+                    }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <T variant="h3">{target === 'all' && dictation.state === 'rec' ? 'Говорите… нажмите ещё раз, чтобы закончить' : filling ? 'Раскладываем по полям…' : 'Надиктовать приём'}</T>
+                    <T variant="small">Расскажите жалобы, осмотр, диагноз и назначения — ИИ заполнит поля шаблона. Микрофон у каждого поля — для точечной диктовки.</T>
+                  </View>
+                </Row>
+                {voiceNote ? <T variant="small" color={colors.primaryDark}>{voiceNote}</T> : null}
+                {dictation.error ? <T variant="small" color={colors.danger}>{dictation.error}</T> : null}
+              </Card>
               {previous ? (
                 <Button title={tr('Скопировать из протокола от {0}', fmtDate(previous.date))} icon="files" variant="secondary" small onPress={copyPrevious} />
               ) : null}
@@ -191,7 +269,13 @@ export default function ProtocolNew() {
                   <Section key={`${g.num}-${gi}`} title={g.name}>
                     <Card style={{ gap: 14 }}>
                       {g.fields.map((f, fi) => (
-                        <FieldEditor key={fi} f={f} value={values[gi]?.[fi] ?? ''} onChange={(v) => setValue(gi, fi, v)} />
+                        <FieldEditor
+                          key={fi}
+                          f={f}
+                          value={values[gi]?.[fi] ?? ''}
+                          onChange={(v) => setValue(gi, fi, v)}
+                          mic={TEXTUAL.has(f.type) && !(CHOICE.has(f.type) && f.options.length) ? micFor(gi, fi) : undefined}
+                        />
                       ))}
                     </Card>
                   </Section>
@@ -210,7 +294,6 @@ export default function ProtocolNew() {
                   </Card>
                 </Section>
               ) : null}
-              <Notice tone="warning" text="Метода записи осмотра в API MyDoc пока нет: протокол сохранится в приложении в формате MyDoc и будет виден вам и пациенту." />
               {error ? <Notice tone="warning" icon="alert" text={error} /> : null}
               <Button title={editing ? 'Сохранить изменения' : 'Сохранить протокол'} icon="check" loading={busy} onPress={save} />
             </>

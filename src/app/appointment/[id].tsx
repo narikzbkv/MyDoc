@@ -8,7 +8,7 @@ import { fmtDate, money, relative } from '@/lib/format';
 import { prepFor } from '@/lib/prep';
 import type { Appointment, Protocol } from '@/lib/types';
 import { Badge, Button, Card, ErrorState, InfoLine, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
-import { ProtocolCard, statusTone } from '@/ui/domain';
+import { assignDocs, ProtocolCard, statusTone } from '@/ui/domain';
 import { VisitActions } from '@/ui/visit';
 import { tr } from '@/lib/i18n';
 import { colors } from '@/ui/theme';
@@ -31,7 +31,7 @@ export default function AppointmentScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const a = [...(q.data?.upcoming ?? []), ...(q.data?.past ?? [])].find((x) => String(x.id) === id);
-  const related = (protocols.data ?? []).filter((p) => a && p.branchId === a.branchId && (p.recordId === a.id || p.date === a.date));
+  const related = a ? (assignDocs(q.data?.past ?? [], protocols.data).get(a.id) ?? []) : [];
 
   const cancel = async () => {
     if (!a || !(await confirm('Отменить запись?', `${fmtDate(a.date)}, ${a.timeFrom}. ${tr('Время освободится для других пациентов.')}`))) return;

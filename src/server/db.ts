@@ -120,6 +120,17 @@ CREATE TABLE IF NOT EXISTS journal_watch (
   phone TEXT PRIMARY KEY,
   last_ts INTEGER NOT NULL
 );
+-- Диалог с AI-ассистентом: отдельно по владельцу и филиалу (данные клиник не смешиваются).
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner TEXT NOT NULL,
+  branch_id INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  text TEXT NOT NULL,
+  actions TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_messages_owner ON ai_messages(owner, branch_id, id);
 -- Изменения записей, сделанные из приложения (чтобы не дублировать уведомления из журнала MyDoc).
 CREATE TABLE IF NOT EXISTS app_actions (
   record_id INTEGER NOT NULL,

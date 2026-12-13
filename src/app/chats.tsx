@@ -63,6 +63,15 @@ export default function Chats() {
         <>
           <View style={st.supportBox}>
             <ChatRow c={patientData.support} support />
+            <View style={[st.sep, { backgroundColor: 'rgba(36,87,230,0.12)' }]} />
+            <Pressable onPress={() => router.push('/assistant')} style={({ pressed }) => [st.row, pressed && { opacity: 0.85 }]}>
+              <IconBubble name="ai" size={56} bg="#6A5CF0" color="#fff" />
+              <View style={{ flex: 1, gap: 3 }}>
+                <T variant="h3">AI-ассистент</T>
+                <T variant="small" numberOfLines={1}>Анализы, обследования, выбор врача</T>
+              </View>
+              <Icon name="chevron-right" size={18} color={colors.primary} />
+            </Pressable>
           </View>
           <Section title="Мои врачи">
             {patientData.doctors.length ? (

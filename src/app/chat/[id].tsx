@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth';
 import { isQueued } from '@/lib/offline';
 import { ErrorState, Icon, Loading, Row, T } from '@/ui/components';
 import { colors, fonts, radius } from '@/ui/theme';
+import { MicButton, useDictation } from '@/ui/voice';
 import { tr } from '@/lib/i18n';
 
 interface Msg { id: number; sender: 'patient' | 'doctor' | 'support' | 'system'; senderName: string; text: string; createdAt: number }
@@ -27,6 +28,7 @@ export default function Chat() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const last = useRef(0);
+  const voice = useDictation((t) => setText((cur) => (cur.trim() ? `${cur.trim()} ${t}` : t)));
   const list = useRef<FlatList<Msg>>(null);
 
   const load = useCallback(async () => {
@@ -111,6 +113,7 @@ export default function Chat() {
               );
             }}
           />
+          {voice.error ? <T variant="small" color={colors.danger} style={{ paddingHorizontal: 16 }}>{voice.error}</T> : null}
           <View style={st.inputBar}>
             <TextInput
               value={text}
@@ -121,6 +124,7 @@ export default function Chat() {
               multiline
               maxLength={2000}
             />
+            <MicButton light size={46} state={voice.state} onPress={() => void voice.toggle()} />
             <Pressable onPress={send} disabled={!text.trim() || sending} style={[st.send, (!text.trim() || sending) && { opacity: 0.5 }]}>
               <Icon name="send" size={20} color="#fff" />
             </Pressable>

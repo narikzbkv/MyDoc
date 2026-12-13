@@ -51,9 +51,6 @@ export default function Finance() {
             <Stat icon="undo" label="Возвраты" value={money(f.refunds)} />
           </Row>
           <Notice text="Платежи и бонусы учитываются отдельно по каждой клинике и не смешиваются." />
-          {f.due > 0 ? (
-            <Notice tone="warning" icon="card" text="Онлайн-оплата через Kaspi / WebKassa подключится, когда MyDoc откроет API-сценарий оплаты. Сейчас оплатить можно в клинике." />
-          ) : null}
           {f.checks?.length ? (
             <Section title="Фискальные чеки">
               {f.checks.map((c) => (

@@ -142,7 +142,7 @@ export default function Profile() {
           <Section title="Уведомления">
             <Card style={{ gap: 6 }}>
               <Toggle icon="bell-ring" label="Уведомления в приложении" hint="Записи, заключения, сообщения врачей" value={settings.notifyApp} onChange={(v) => save({ notifyApp: v }, false)} />
-              <Toggle icon="chat" label="WhatsApp от клиники" hint={d.main.whatsapp ? 'Включены в MyDoc (Green API)' : 'Выключены — включаются в регистратуре'} value={d.main.whatsapp} onChange={() => undefined} />
+              <Toggle icon="chat" label="WhatsApp от клиники" hint={d.main.whatsapp ? 'Включены в MyDoc' : 'Выключены — включаются в регистратуре'} value={d.main.whatsapp} onChange={() => undefined} />
               <T variant="label" style={{ marginTop: 6 }}>Напоминать о приёме за</T>
               <Row>
                 {[2, 24, 48].map((h) => (

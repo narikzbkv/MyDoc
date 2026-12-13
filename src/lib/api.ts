@@ -87,6 +87,26 @@ export async function api<T>(
   return json.data as T;
 }
 
+/** Отправка файла (multipart): голосовые записи для распознавания. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Accept-Language': getLang(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: form,
+    });
+  } catch {
+    setOnline(false);
+    throw new ApiError(tr('Нет соединения с сервером. Проверьте интернет и повторите.'), 0);
+  }
+  setOnline(true);
+  const json = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; data?: T; error?: string };
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok || !json.ok) throw new ApiError(tr(json.error || 'Ошибка запроса'), res.status);
+  return json.data as T;
+}
+
 /** Отправка очереди изменений, накопленных без сети. */
 export function syncOutbox() {
   return flushOutbox(async (i) => {

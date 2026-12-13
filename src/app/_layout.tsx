@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { PushBridge } from '@/lib/push';
 import { LangProvider, tr } from '@/lib/i18n';
 import { LockProvider, useLock } from '@/lib/lock';
 import { BootScreen } from '@/ui/components';
@@ -40,11 +41,13 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="protocol-new" options={{ title: tr('Протокол') }} />
         <Stack.Screen name="chats" options={{ title: tr('Мои чаты') }} />
         <Stack.Screen name="chat/[id]" options={{ title: tr('Чат') }} />
+        <Stack.Screen name="assistant" options={{ title: tr('AI-ассистент') }} />
         <Stack.Screen name="notifications" options={{ title: tr('Уведомления') }} />
         <Stack.Screen name="search" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="register" options={{ title: tr('Новый пациент') }} />
         <Stack.Screen name="questionnaire" options={{ title: tr('Анкета перед приёмом') }} />
       </Stack>
+      <PushBridge />
       {lock.locked ? <LockScreen /> : null}
     </View>
   );

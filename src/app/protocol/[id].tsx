@@ -1,13 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as Print from 'expo-print';
+import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Platform, Share } from 'react-native';
+import { Platform, Pressable, Share, View } from 'react-native';
 
 import { useApi, useAuth } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
 import type { Protocol } from '@/lib/types';
-import { Badge, Button, Card, ErrorState, InfoLine, Loading, Notice, Row, Screen, T } from '@/ui/components';
+import { Badge, Button, Card, ErrorState, Icon, InfoLine, Loading, Row, Screen, Section, T } from '@/ui/components';
 import { ProtocolView } from '@/ui/domain';
 import { colors } from '@/ui/theme';
 import { tr } from '@/lib/i18n';
@@ -89,16 +91,27 @@ export default function ProtocolScreen() {
               <InfoLine icon="user" text={p.doctorName} color={colors.text} />
               <InfoLine icon="hospital" text={p.branchName} color={colors.text} />
               <Row>
-                {p.source === 'mydoc' ? <Badge label="MyDoc" tone="success" /> : <Badge label="Ожидает метода API MyDoc" tone="warning" />}
+                {p.source === 'mydoc' ? <Badge label="MyDoc" tone="success" /> : <Badge label="Создан в приложении" tone="sky" />}
                 {p.source === 'app' && (p as Protocol & { updatedAt?: number }).updatedAt ? <Badge label="Изменён" tone="sky" /> : null}
               </Row>
             </Card>
-            {p.source === 'app' ? (
-              <Notice tone="warning" text="Протокол заполнен в приложении и сохранён в формате MyDoc. В МИС он попадёт, когда MyDoc откроет метод записи осмотра." />
-            ) : null}
             <ProtocolView p={p} />
+            {p.media?.length ? (
+              <Section title="Снимки и видео исследования">
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {p.media.map((m) => (
+                    <Pressable key={m.url} onPress={() => void WebBrowser.openBrowserAsync(m.url)} style={{ width: '31.5%', aspectRatio: 1, borderRadius: 14, overflow: 'hidden', backgroundColor: colors.bgDeep, alignItems: 'center', justifyContent: 'center' }}>
+                      {m.kind === 'image' ? <Image source={{ uri: m.url }} style={{ width: '100%', height: '100%' }} contentFit="cover" /> : <Icon name={m.kind === 'video' ? 'play' : 'file'} size={34} color={colors.primary} />}
+                    </Pressable>
+                  ))}
+                </View>
+              </Section>
+            ) : null}
             <Button title="Скачать PDF" icon="download" loading={pdfBusy} onPress={downloadPdf} />
             <Button title="Поделиться текстом" icon="share" variant="secondary" onPress={() => Share.share({ message: asText(p), title: p.title })} />
+            {as !== 'doctor' ? (
+              <Button title="Объяснить простыми словами" icon="ai" variant="secondary" onPress={() => router.push({ pathname: '/assistant', params: { protocolId: p.id } })} />
+            ) : null}
             {as === 'doctor' && p.source === 'app' && p.doctorId === user?.doctorId ? (
               <Button
                 title="Редактировать протокол"

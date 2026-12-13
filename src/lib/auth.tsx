@@ -90,9 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const switchRole = useCallback(
     async (next: Role) => {
       if (!user?.roles.includes(next)) return;
+      // Сервер перевыпускает сессию с активной ролью — данные другой роли станут недоступны.
+      const r = await api<{ token: string }>('/auth/switch', { method: 'POST', body: { role: next } });
+      setToken(r.token);
       setRole(next);
       const raw = await storage.get('session');
-      if (raw) await storage.set('session', JSON.stringify({ ...JSON.parse(raw), role: next }));
+      await storage.set('session', JSON.stringify({ ...(raw ? JSON.parse(raw) : {}), token: r.token, role: next }));
     },
     [user],
   );

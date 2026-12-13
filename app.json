@@ -42,6 +42,25 @@
         {
           "faceIDPermission": "MyDoc использует Face ID для быстрого и безопасного входа."
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "MyDoc использует микрофон для голосового ввода протоколов и сообщений."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "MyDoc открывает фото бланков анализов, чтобы AI-ассистент их разобрал.",
+          "cameraPermission": "MyDoc использует камеру, чтобы сфотографировать бланк анализов."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1E5BDB"
+        }
       ]
     ],
     "experiments": {

@@ -6,9 +6,9 @@ import { Pressable, View } from 'react-native';
 import { api } from '@/lib/api';
 import { useApi, useClinics } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
-import type { Appointment } from '@/lib/types';
+import type { Appointment, Protocol } from '@/lib/types';
 import { Card, Empty, ErrorState, Icon, IconBubble, Loading, Row, Screen, Section, Segmented, T } from '@/ui/components';
-import { AppointmentCard } from '@/ui/domain';
+import { AppointmentCard, assignDocs } from '@/ui/domain';
 import { AppHeader } from '@/ui/header';
 import { colors, radius } from '@/ui/theme';
 
@@ -16,8 +16,10 @@ export default function Appointments() {
   const clinics = useClinics('patient');
   const q = useApi<{ upcoming: Appointment[]; past: Appointment[] }>('/patient/appointments', { refetchOnFocus: true });
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
+  const protocols = useApi<Protocol[]>('/patient/protocols', { refetchOnFocus: true });
   const clinic = clinics.selected;
   const list = (q.data?.[tab] ?? []).filter((a) => a.branchId === clinic?.id);
+  const docs = assignDocs(q.data?.past ?? [], protocols.data);
   const wait = useApi<{ id: number; branchId: number; serviceName: string; staffName: string; beforeDate: string; foundDate: string | null; serviceId: number; staffId: number }[]>(
     '/patient/waitlist',
     { refetchOnFocus: true },
@@ -35,7 +37,6 @@ export default function Appointments() {
             </View>
             <View style={{ flex: 1 }}>
               <T variant="h2" color="#fff">Записаться на приём</T>
-              <T variant="small" color="rgba(255,255,255,0.85)">Услуга → врач → удобное время</T>
             </View>
             <Icon name="chevron-right" size={22} color="#fff" />
           </Row>
@@ -60,7 +61,13 @@ export default function Appointments() {
         />
       ) : null}
       {list.map((a) => (
-        <AppointmentCard key={a.id} a={a} onPress={() => router.push(`/appointment/${a.id}`)} />
+        <AppointmentCard
+          key={a.id}
+          a={a}
+          onPress={() => router.push(`/appointment/${a.id}`)}
+          docs={tab === 'past' ? docs.get(a.id) : undefined}
+          onDoc={(p) => router.push(`/protocol/${p.id}`)}
+        />
       ))}
 
       {tab === 'upcoming' && myWait.length ? (

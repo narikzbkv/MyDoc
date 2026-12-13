@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { fmtDate, fmtDateShort, initials, money, weekday } from '@/lib/format';
 import type { Appointment, Protocol } from '@/lib/types';
@@ -27,7 +27,44 @@ function DateBox({ date, muted }: { date: string; muted?: boolean }) {
   );
 }
 
-export function AppointmentCard({ a, onPress, showPatient, tags }: { a: Appointment; onPress?: () => void; showPatient?: boolean; tags?: { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'sky' }[] }) {
+const words = (t: string) => new Set(t.toLowerCase().replace(/[^а-яёa-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 3).map((w) => w.slice(0, 6)));
+
+/**
+ * Протоколы и документы приёма. В MyDoc у осмотра нет ссылки на запись, поэтому сопоставляем
+ * по филиалу и дате: сначала тот же врач, затем совпадение названия с услугой, иначе — первый визит дня.
+ */
+export function assignDocs(visits: Appointment[], protocols: Protocol[] | null | undefined) {
+  const map = new Map<number, Protocol[]>();
+  const live = visits.filter((v) => !v.cancelled);
+  for (const p of protocols ?? []) {
+    let target = p.recordId ? live.find((v) => v.id === p.recordId) : undefined;
+    if (!target) {
+      const day = live.filter((v) => v.branchId === p.branchId && v.date === p.date);
+      const tw = words(p.title);
+      const score = (v: Appointment) =>
+        (v.doctorId === p.doctorId ? 100 : 0) + [...words(v.services.map((x) => x.name).join(' '))].filter((w) => tw.has(w)).length;
+      target = [...day].sort((a, b) => score(b) - score(a) || a.start - b.start)[0];
+    }
+    if (target) map.set(target.id, [...(map.get(target.id) ?? []), p]);
+  }
+  return map;
+}
+
+export function AppointmentCard({
+  a,
+  onPress,
+  showPatient,
+  tags,
+  docs,
+  onDoc,
+}: {
+  a: Appointment;
+  onPress?: () => void;
+  showPatient?: boolean;
+  tags?: { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'sky' }[];
+  docs?: Protocol[];
+  onDoc?: (p: Protocol) => void;
+}) {
   return (
     <Card onPress={onPress}>
       <Row gap={12} style={{ alignItems: 'flex-start' }}>
@@ -47,6 +84,21 @@ export function AppointmentCard({ a, onPress, showPatient, tags }: { a: Appointm
           )}
           {!showPatient && a.patientName ? <InfoLine icon="users" text={`Пациент: ${a.patientName}`} /> : null}
           <InfoLine icon="wallet" text={money(a.totalCost)} />
+          {docs?.length ? (
+            <View style={{ gap: 6, marginTop: 2 }}>
+              {docs.map((p) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => onDoc?.(p)}
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8 }, pressed && { opacity: 0.8 }]}
+                >
+                  <Icon name="file" size={18} color={colors.primary} />
+                  <T variant="label" color={colors.primaryDark} numberOfLines={1} style={{ flex: 1 }}>{p.title}</T>
+                  <T variant="caption" color={colors.primary}>PDF</T>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           {tags?.length ? (
             <Row style={{ flexWrap: 'wrap', gap: 6 }}>
               {tags.map((t) => (

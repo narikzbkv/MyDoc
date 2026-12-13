@@ -65,6 +65,7 @@ export interface Protocol {
   date: string;
   recordId?: number;
   groups: ProtocolGroup[];
+  media?: { url: string; kind: 'image' | 'video' | 'file'; name: string }[];
 }
 export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
 

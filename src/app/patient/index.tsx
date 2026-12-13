@@ -102,6 +102,17 @@ export default function PatientHome() {
         </Row>
       ) : null}
 
+      <Pressable onPress={() => router.push('/assistant')} style={({ pressed }) => [{ borderRadius: radius.xl, overflow: 'hidden' }, pressed && { opacity: 0.9 }]}>
+        <LinearGradient colors={['#1D4BD6', '#6A5CF0']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <IconBubble name="ai" size={52} bg="rgba(255,255,255,0.2)" color="#fff" />
+          <View style={{ flex: 1 }}>
+            <T variant="h3" color="#fff">AI-ассистент</T>
+            <T variant="small" color="rgba(255,255,255,0.85)">Разберёт анализы, подберёт обследования и врача</T>
+          </View>
+          <Icon name="chevron-right" size={20} color="#fff" />
+        </LinearGradient>
+      </Pressable>
+
       {myFollow.map((f) => (
         <Card key={f.id} tone={colors.warningSoft} style={{ gap: 8 }}>
           <Row gap={10}>

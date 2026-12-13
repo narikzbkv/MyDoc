@@ -26,6 +26,7 @@ export const POST = handler(async (req) => {
     patientIds: patients.map((p) => p.id),
     patientName: patients[0].fio,
   });
+  session.active = 'patient';
   const doctor = await findDoctor(phone);
   warmUp();
   return {

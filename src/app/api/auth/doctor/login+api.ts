@@ -16,7 +16,7 @@ export const POST = handler(async (req) => {
     checkOtp(phone, String(body.code).trim());
   } else if (body.password) {
     if (!config.doctorDemoPassword) {
-      throw new HttpError(400, 'Вход врача по паролю недоступен: в API MyDoc нет метода проверки пароля. Войдите по коду.');
+      throw new HttpError(400, 'Для этого номера вход по паролю не настроен — войдите по коду из WhatsApp');
     }
     const a = Buffer.from(String(body.password));
     const b = Buffer.from(config.doctorDemoPassword);
@@ -39,6 +39,7 @@ export const POST = handler(async (req) => {
     doctorName: doctor.fullname,
     manager: await isManager(doctor.id, doctor.fullname),
   });
+  session.active = 'doctor';
   const patients = session.roles.includes('patient') ? [] : await findPatients(phone);
   warmUp();
   return {
