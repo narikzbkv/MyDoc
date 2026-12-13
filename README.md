@@ -10,17 +10,17 @@
 | Платформа | Ссылка |
 |---|---|
 | **Android (GitHub)** | https://github.com/narikzbkv/MyDoc — исходный код; запуск на Android через Expo Go по ссылке ниже |
-| **iOS (Expo Go)** | `exps://c-nkazbekovv-5k3n1q-mxm35r02or021pmb.on.expo.app` — открыть в Expo Go или отсканировать QR-код из `npx expo start --tunnel` |
-| **Android (Expo Go)** | та же ссылка `exps://c-nkazbekovv-5k3n1q-mxm35r02or021pmb.on.expo.app` в Expo Go для Android |
+| **iOS (Expo Go)** | `exps://1i0n2fu-nkazbekovv-8081.exp.direct` — открыть в Expo Go или отсканировать QR-код из `npm run tunnel` |
+| **Android (Expo Go)** | та же ссылка `exps://1i0n2fu-nkazbekovv-8081.exp.direct` в Expo Go для Android |
 
-> Во время проверки компьютер с запущенным `npx expo start --tunnel` должен быть включён и подключён к интернету.
+> Во время проверки компьютер с запущенным `npm run tunnel` (публичный туннель ngrok: открывается в Expo Go без входа в Expo-аккаунт) должен быть включён и подключён к интернету.
 
 ## Быстрый старт
 
 ```bash
 npm install
 cp .env.example .env.local      # заполнить MYDOC_API_TOKEN, SESSION_SECRET (и OPENAI_API_KEY для AI-функций)
-npx expo start --tunnel         # QR-код → Expo Go на iPhone / Android
+npm run tunnel                  # = expo start --tunnel ngrok; QR-код → Expo Go на iPhone / Android
 ```
 
 Требования: Node.js 22.5+ (встроенный `node:sqlite`), Expo Go последней версии (SDK 58).
@@ -79,7 +79,7 @@ BFF хранит токен на сервере и отдаёт каждому �
 
 Медицинские данные MyDoc (пациенты, записи, осмотры) в неё не копируются.
 
-BFF реализован как Expo Router API routes, поэтому запускается той же командой `npx expo start --tunnel` и работает через тот же туннель.
+BFF реализован как Expo Router API routes, поэтому запускается той же командой `npm run tunnel` и работает через тот же туннель.
 Для продакшена эти же роуты разворачиваются на EAS Hosting или любом Node-хостинге (`EXPO_PUBLIC_API_URL`).
 
 ### Структура
