@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useApi, useAuth, useClinics } from '@/lib/auth';
+import { tr } from '@/lib/i18n';
 import type { Role } from '@/lib/types';
 
-import { Icon, Loading, Sheet, T, type IconName } from './components';
+import { Icon, Loading, OfflineBanner, Sheet, T, type IconName } from './components';
 import { colors, fonts, radius } from './theme';
 
 /** Треугольная стрелка вниз — как у выпадающего списка. */
@@ -34,14 +35,20 @@ export function AppHeader({ role, title }: { role: Role; title?: string }) {
   const clinics = useClinics(role);
   const { clinicId } = useAuth();
   const [open, setOpen] = useState(false);
+  const [about, setAbout] = useState(false);
   const branch = clinics.selected;
   const counts = useApi<{ unread: number; chatUnread: number }>(
     branch ? `/notifications?role=${role}&count=1&branch_id=${branch.id}` : null,
     { refetchOnFocus: true },
   );
   void clinicId;
+  // «О клинике»: реквизиты филиала (/branches/{id}) и врачи (/compilereviews).
+  const info = useApi<{ legalName: string; director: string; bin: string; staff: { id: number; fullname: string; position: string }[] }>(
+    open && about && branch ? `/clinic/${branch.id}` : null,
+  );
 
   return (
+    <View>
     <View style={st.wrap}>
       <Pressable onPress={() => setOpen(true)} style={({ pressed }) => [st.branch, pressed && { opacity: 0.8 }]} accessibilityLabel="Выбрать филиал">
         <View style={st.branchIcon}>
@@ -50,7 +57,7 @@ export function AppHeader({ role, title }: { role: Role; title?: string }) {
         <View style={{ flexShrink: 1 }}>
           <T variant="caption" color={colors.muted}>{title ?? (role === 'doctor' ? 'КАБИНЕТ ВРАЧА' : 'ФИЛИАЛ')}</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={st.branchName} numberOfLines={1}>{branch?.name ?? (clinics.loading ? 'Загрузка…' : 'Нет клиник')}</Text>
+            <Text style={st.branchName} numberOfLines={1}>{branch?.name ?? tr(clinics.loading ? 'Загрузка…' : 'Нет клиник')}</Text>
             <Caret />
           </View>
         </View>
@@ -87,7 +94,27 @@ export function AppHeader({ role, title }: { role: Role; title?: string }) {
             </Pressable>
           );
         })}
+        {branch ? (
+          <Pressable onPress={() => setAbout(!about)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+            <Icon name="info" size={18} color={colors.primary} />
+            <T variant="label" color={colors.primary}>{about ? 'Скрыть информацию' : `О клинике «${branch.name}»`}</T>
+          </Pressable>
+        ) : null}
+        {about && info.loading ? <Loading compact /> : null}
+        {about && info.data ? (
+          <View style={{ gap: 6, backgroundColor: colors.surface, borderRadius: radius.md, padding: 14 }}>
+            <T variant="small">{info.data.legalName}</T>
+            <T variant="small">Руководитель: {info.data.director || '—'}</T>
+            <T variant="small">БИН: {info.data.bin || '—'}</T>
+            <T variant="label" color={colors.text} style={{ marginTop: 4 }}>Врачи ({info.data.staff.length})</T>
+            {info.data.staff.map((d) => (
+              <T key={d.id} variant="small" numberOfLines={1}>• {d.fullname} — {d.position}</T>
+            ))}
+          </View>
+        ) : null}
       </Sheet>
+    </View>
+    <OfflineBanner />
     </View>
   );
 }

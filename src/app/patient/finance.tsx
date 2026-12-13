@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 
 import { useApi, useClinics } from '@/lib/auth';
 import { fmtDate, money } from '@/lib/format';
@@ -53,6 +53,24 @@ export default function Finance() {
           <Notice text="Платежи и бонусы учитываются отдельно по каждой клинике и не смешиваются." />
           {f.due > 0 ? (
             <Notice tone="warning" icon="card" text="Онлайн-оплата через Kaspi / WebKassa подключится, когда MyDoc откроет API-сценарий оплаты. Сейчас оплатить можно в клинике." />
+          ) : null}
+          {f.checks?.length ? (
+            <Section title="Фискальные чеки">
+              {f.checks.map((c) => (
+                <Pressable key={c.id} disabled={!c.url} onPress={() => c.url && Linking.openURL(c.url)}>
+                  <Card style={{ paddingVertical: 12 }}>
+                    <Row gap={12}>
+                      <IconBubble name="receipt" size={40} bg={colors.skySoft} color="#0B7DB8" />
+                      <View style={{ flex: 1 }}>
+                        <T variant="h3">{c.refund ? 'Чек возврата' : 'Чек'} №{c.number}</T>
+                        <T variant="small">{fmtDate(c.date)}{c.url ? ' · открыть в ОФД' : ''}</T>
+                      </View>
+                      <T variant="h3">{c.refund ? '−' : ''}{money(c.amount)}</T>
+                    </Row>
+                  </Card>
+                </Pressable>
+              ))}
+            </Section>
           ) : null}
           <Section title="История оплат">
             {f.payments.map((p) => (

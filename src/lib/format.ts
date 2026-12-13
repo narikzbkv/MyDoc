@@ -1,6 +1,23 @@
-const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+import { getLang } from './i18n';
+
+const L = {
+  ru: {
+    months: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
+    short: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+    wd: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'],
+  },
+  kk: {
+    months: ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'],
+    short: ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'],
+    wd: ['жс', 'дс', 'сс', 'ср', 'бс', 'жм', 'сб'],
+  },
+  en: {
+    months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    short: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  },
+};
+const loc = () => L[getLang()];
 
 const parse = (d: string) => {
   const [y, m, day] = d.split('-').map(Number);
@@ -9,13 +26,16 @@ const parse = (d: string) => {
 
 export const fmtDate = (d: string) => {
   const x = parse(d);
-  return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
+  const l = getLang();
+  if (l === 'en') return `${loc().months[x.getUTCMonth()]} ${x.getUTCDate()}, ${x.getUTCFullYear()}`;
+  if (l === 'kk') return `${x.getUTCFullYear()} ж. ${x.getUTCDate()} ${loc().months[x.getUTCMonth()]}`;
+  return `${x.getUTCDate()} ${loc().months[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
 };
 export const fmtDateShort = (d: string) => {
   const x = parse(d);
-  return `${x.getUTCDate()} ${MONTHS_SHORT[x.getUTCMonth()]}`;
+  return `${x.getUTCDate()} ${loc().short[x.getUTCMonth()]}`;
 };
-export const weekday = (d: string) => WEEKDAYS[parse(d).getUTCDay()];
+export const weekday = (d: string) => loc().wd[parse(d).getUTCDay()];
 export const dayNum = (d: string) => parse(d).getUTCDate();
 
 export const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU').replace(/,/g, ' ')} ₸`;
@@ -48,11 +68,15 @@ export const addDays = (date: string, n: number) => {
 
 export function relative(startTs: number) {
   const diff = startTs - Date.now() / 1000;
-  if (diff < 0) return 'идёт сейчас';
+  const l = getLang();
+  if (diff < 0) return l === 'en' ? 'in progress' : l === 'kk' ? 'қазір жүріп жатыр' : 'идёт сейчас';
   const h = Math.floor(diff / 3600);
-  if (h < 1) return `через ${Math.max(1, Math.round(diff / 60))} мин`;
-  if (h < 24) return `через ${h} ч`;
+  const min = Math.max(1, Math.round(diff / 60));
   const days = Math.round(h / 24);
+  if (l === 'en') return h < 1 ? `in ${min} min` : h < 24 ? `in ${h} h` : `in ${days} day${days === 1 ? '' : 's'}`;
+  if (l === 'kk') return h < 1 ? `${min} минуттан кейін` : h < 24 ? `${h} сағаттан кейін` : `${days} күннен кейін`;
+  if (h < 1) return `через ${min} мин`;
+  if (h < 24) return `через ${h} ч`;
   return `через ${days} ${days === 1 ? 'день' : days < 5 ? 'дня' : 'дней'}`;
 }
 

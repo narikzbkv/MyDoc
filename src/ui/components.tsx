@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -20,6 +20,8 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { tr } from '@/lib/i18n';
+import { useNetwork, useOutboxCount } from '@/lib/offline';
 import { TIPS } from '@/lib/tips';
 
 import { Icon, type IconName } from './icons';
@@ -98,9 +100,19 @@ export function T({
 }) {
   return (
     <Text numberOfLines={numberOfLines} style={[s[variant], color ? { color } : null, style]}>
-      {children}
+      {trChildren(children)}
     </Text>
   );
+}
+
+/** Перевод текстовых детей: строки целиком, массивы (текст + выражения) — по частям, с шаблонами. */
+export function trChildren(children: ReactNode): ReactNode {
+  if (typeof children === 'string') return tr(children);
+  if (Array.isArray(children)) {
+    if (children.every((c) => typeof c === 'string' || typeof c === 'number')) return tr(children.join(''));
+    return Children.map(children, (c) => (typeof c === 'string' ? tr(c) : isValidElement(c) ? c : c));
+  }
+  return children;
 }
 
 export function Button({
@@ -136,7 +148,7 @@ export function Button({
   ) : (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {icon ? <Icon name={icon} size={small ? 16 : 19} color={palette.fg} stroke={2} /> : null}
-      <Text style={[s.btnText, small && { fontSize: 14 }, { color: palette.fg }]}>{title}</Text>
+      <Text style={[s.btnText, small && { fontSize: 14 }, { color: palette.fg }]}>{tr(title)}</Text>
     </View>
   );
   return (
@@ -168,6 +180,7 @@ export function Input({ label, error, icon, ...props }: TextInputProps & { label
         <TextInput
           placeholderTextColor={colors.faint}
           {...props}
+          placeholder={props.placeholder ? tr(props.placeholder) : undefined}
           style={[s.input, props.multiline && { minHeight: 90, textAlignVertical: 'top', paddingTop: 12 }, props.style]}
         />
       </View>
@@ -180,7 +193,7 @@ export function Chip({ label, active, onPress, icon }: { label: string; active?:
   return (
     <Pressable onPress={onPress} style={[s.chip, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
       {icon ? <Icon name={icon} size={15} color={active ? '#fff' : colors.primary} /> : null}
-      <Text style={[s.chipText, active && { color: '#fff' }]}>{label}</Text>
+      <Text style={[s.chipText, active && { color: '#fff' }]}>{tr(label)}</Text>
     </Pressable>
   );
 }
@@ -196,7 +209,7 @@ export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' |
   }[tone];
   return (
     <View style={[s.badge, { backgroundColor: p[0] }]}>
-      <Text style={[s.badgeText, { color: p[1] }]}>{label}</Text>
+      <Text style={[s.badgeText, { color: p[1] }]}>{tr(label)}</Text>
     </View>
   );
 }
@@ -285,7 +298,7 @@ export function Loading({ text = 'Загружаем данные…', compact }
   return (
     <View style={s.loadingCard}>
       <Pulse size={52} />
-      <T variant="label" color={colors.primary} style={{ marginTop: -4 }}>{text}</T>
+      <T variant="label" color={colors.primary} style={{ marginTop: -4 }}>{tr(text)}</T>
       <View style={s.tip}>
         <IconBubble name={tip.icon} size={34} bg={colors.skySoft} color="#0B7DB8" />
         <View style={{ flex: 1 }}>
@@ -321,6 +334,25 @@ export function BootScreen({ text = 'Подключаемся к MyDoc…' }: { 
         </View>
       </View>
     </LinearGradient>
+  );
+}
+
+/** Плашка «нет сети» и очередь отправки — показывается в шапке экранов. */
+export function OfflineBanner() {
+  const online = useNetwork();
+  const queued = useOutboxCount();
+  if (online && !queued) return null;
+  return (
+    <View style={[s.notice, { backgroundColor: online ? colors.skySoft : colors.warningSoft, marginHorizontal: 16, marginBottom: 6, paddingVertical: 8 }]}>
+      <Icon name={online ? 'refresh' : 'offline'} size={17} color={online ? '#0B7DB8' : colors.warning} />
+      <T variant="small" color={colors.text} style={{ flex: 1 }}>
+        {online
+          ? tr('Отправляем сохранённые изменения: {0}', queued)
+          : queued
+            ? tr('Нет интернета. Показаны сохранённые данные. Ждут отправки: {0}', queued)
+            : tr('Нет интернета. Показаны сохранённые данные.')}
+      </T>
+    </View>
   );
 }
 

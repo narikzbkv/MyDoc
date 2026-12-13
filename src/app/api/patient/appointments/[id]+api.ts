@@ -1,6 +1,7 @@
 import { journalOfPatients } from '@/server/appointments';
 import { handler, HttpError, intParam, readJson } from '@/server/http';
 import { apiSend, invalidate } from '@/server/mydoc';
+import { markAppAction } from '@/server/care';
 import { notify, patientOwner } from '@/server/notify';
 import { requireSession, type Session } from '@/server/session';
 
@@ -21,6 +22,7 @@ export const DELETE = handler(async (req, params) => {
     comment: 'Отменено пациентом в мобильном приложении',
   });
   if (!r.IsSuccess) throw new HttpError(409, r.Error || 'Не удалось отменить запись');
+  markAppAction(id);
   invalidate('/journal');
   invalidate('/bookingavailability');
   notify(patientOwner(s.phone), { kind: 'cancel', title: 'Запись отменена', body: `Запись №${id} отменена. Слот освобождён.`, branchId: row.branch_id });
@@ -42,6 +44,7 @@ export const PATCH = handler(async (req, params) => {
     service_ids: serviceIds.join(','),
   });
   if (!r.IsSuccess) throw new HttpError(409, r.Error || 'Не удалось перенести запись');
+  markAppAction(id);
   invalidate('/journal');
   invalidate('/bookingavailability');
   notify(patientOwner(s.phone), {

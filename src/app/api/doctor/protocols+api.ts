@@ -1,6 +1,8 @@
 import { doctorAccess } from '@/server/access';
 import { branchMap, patientById } from '@/server/directory';
 import { handler, HttpError, readJson } from '@/server/http';
+import { addDays } from '@/server/care-dates';
+import { addFollowup } from '@/server/care';
 import { notify, patientOwner } from '@/server/notify';
 import { saveLocal, templates } from '@/server/protocols';
 import { normalizePhone, requireSession } from '@/server/session';
@@ -14,6 +16,7 @@ export const POST = handler(async (req) => {
   const s = requireSession(req, 'doctor');
   const b = await readJson<{
     patient_id?: number; branch_id?: number; record_id?: number; template_id?: string; values?: string[][];
+    followup?: { days?: number; note?: string; service_id?: number; service_name?: string };
   }>(req);
   if (!b.patient_id || !b.branch_id || !b.template_id || !Array.isArray(b.values)) throw new HttpError(400, 'Неполные данные протокола');
 
@@ -49,6 +52,15 @@ export const POST = handler(async (req) => {
   if (patient?.phone) {
     notify(patientOwner(normalizePhone(patient.phone)), {
       kind: 'protocol', title: 'Новое заключение врача', body: `${tpl.title} · ${s.doctorName ?? ''}`, link: `/protocol/${saved.id}`, branchId: b.branch_id,
+    });
+  }
+  // Контрольный визит: врач назначает срок — пациенту придёт уведомление и напоминание.
+  const days = Number(b.followup?.days);
+  if (patient?.phone && days >= 1 && days <= 365) {
+    addFollowup({
+      patient_id: b.patient_id, phone: normalizePhone(patient.phone), branch_id: b.branch_id, doctor_id: s.doctorId!, doctor_name: s.doctorName ?? '',
+      service_id: b.followup?.service_id ?? null, service_name: b.followup?.service_name ?? null, due_date: addDays(days),
+      note: String(b.followup?.note ?? '').slice(0, 300), protocol_id: saved.id,
     });
   }
   return saved;

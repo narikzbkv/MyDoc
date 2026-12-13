@@ -1,5 +1,6 @@
 import { doctorAccess } from '@/server/access';
 import { enrich } from '@/server/appointments';
+import { followupsOfDoctor, visitStates } from '@/server/care';
 import { patientById } from '@/server/directory';
 import { handler, HttpError, intParam } from '@/server/http';
 import { fetchSeeing, localProtocols, rowsToProtocols } from '@/server/protocols';
@@ -28,7 +29,15 @@ export const GET = handler(async (req, params) => {
   const protocols = [...(await rowsToProtocols(seeing)), ...(await localProtocols({ patientIds: [id], branchIds }))]
     .sort((a, b) => b.createdAt - a.createdAt);
 
+  // Анкеты пациента перед приёмами (только по записям в клиниках врача).
+  const states = visitStates(history.map((a) => a.id));
+  const questionnaires = history
+    .map((a) => ({ recordId: a.id, date: a.date, time: a.timeFrom, doctorName: a.doctorName, q: states.get(a.id)?.questionnaire, at: states.get(a.id)?.questionnaireAt }))
+    .filter((x) => x.q);
+
   return {
+    questionnaires,
+    followups: followupsOfDoctor(s.doctorId!, id),
     patient: {
       id: p.id,
       fio: p.fio,

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 import { config } from './config';
-import { bookingStaff, branches, patientsByPhone, positionsOf, users } from './directory';
+import { apiGet, bookingStaff, branches, patientsByPhone, positionsOf, users } from './directory';
 import { HttpError } from './http';
 
 /**
@@ -69,9 +69,25 @@ export async function doctorBranchIds(doctorId: number): Promise<number[]> {
   for (const b of await branches()) {
     if (ids.has(b.id)) continue;
     const staff = await bookingStaff(b.id);
-    if (staff.some((s) => s.id === doctorId)) ids.add(b.id);
+    if (staff.some((s) => s.id === doctorId)) {
+      ids.add(b.id);
+      continue;
+    }
+    // Сотрудники журнала записи филиала (в т.ч. администратор) — из сводки отзывов.
+    const comp = await apiGet<{ id: number }[]>('/compilereviews', { branch_id: b.id }, 10 * 60_000);
+    if ((comp.Data ?? []).some((s) => s.id === doctorId)) ids.add(b.id);
   }
   return Array.from(ids);
+}
+
+/** Руководитель/администратор клиники: по должности в MyDoc или как директор филиала. */
+export async function isManager(doctorId: number, fullname: string): Promise<boolean> {
+  const re = /администр|руковод|директор|управля|главн/i;
+  if (re.test(fullname)) return true;
+  if ((await positionsOf(doctorId)).some((p) => re.test(p.name))) return true;
+  const comp = await apiGet<{ id: number; position: string }[]>('/compilereviews', { branch_id: (await branches())[0]?.id ?? 0 }, 10 * 60_000);
+  if ((comp.Data ?? []).some((s) => s.id === doctorId && re.test(s.position))) return true;
+  return (await branches()).some((b) => b.director && b.director.trim() === fullname.trim());
 }
 
 /* ---------- Одноразовый код врача ---------- */

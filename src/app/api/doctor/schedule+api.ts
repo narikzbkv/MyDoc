@@ -1,5 +1,8 @@
 import { requireDoctorBranch } from '@/server/access';
-import { dayStartTs, enrich, todayAlmaty, type JournalRow } from '@/server/appointments';
+import { almaty, dayStartTs, enrich, todayAlmaty, type JournalRow } from '@/server/appointments';
+import { visitStates } from '@/server/care';
+import { all } from '@/server/db';
+import { fetchSeeing } from '@/server/protocols';
 import { patientById } from '@/server/directory';
 import { handler, HttpError, intParam, query } from '@/server/http';
 import { getAllCursor, getList } from '@/server/mydoc';
@@ -27,9 +30,33 @@ export const GET = handler(async (req) => {
     60_000,
   );
   const active = appointments.filter((a) => !a.cancelled);
+
+  // Отметки пациента (подтвердил / в клинике / анкета) и заполнен ли протокол по приёму.
+  const states = visitStates(appointments.map((a) => a.id));
+  const localRecs = new Set(
+    all<{ record_id: number }>('SELECT record_id FROM protocols WHERE doctor_id = ? AND record_id IS NOT NULL', s.doctorId!).map((r) => r.record_id),
+  );
+  const seeing = await fetchSeeing({ user_id: s.doctorId!, branch_id: branchId, status: 1 }, 60_000);
+  const seenKey = new Set(seeing.map((r) => `${r.patient_id}:${almaty(r.create_date).date}`));
+  const extra = Object.fromEntries(
+    appointments.map((a) => {
+      const st = states.get(a.id)!;
+      return [a.id, {
+        confirm: st.confirm,
+        arrived: Boolean(st.arrivedAt),
+        questionnaire: Boolean(st.questionnaire),
+        protocolDone: localRecs.has(a.id) || seenKey.has(`${a.patientId}:${a.date}`),
+      }];
+    }),
+  );
+  const nowTs = Date.now() / 1000;
+  const unfilled = active.filter((a) => a.end < nowTs && a.status !== 3 && !extra[a.id].protocolDone).length;
+
   return {
     date,
     appointments,
+    extra,
+    unfilled,
     summary: {
       total: active.length,
       cancelled: appointments.length - active.length,

@@ -2,6 +2,8 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { tr } from '@/lib/i18n';
+
 import { Icon, type IconName } from './icons';
 import { colors, fonts } from './theme';
 
@@ -27,7 +29,7 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, ico
               style={[st.item, focused && st.itemOn]}
             >
               <Icon name={icons[route.name] ?? 'grid'} size={22} color={focused ? colors.primary : colors.faint} stroke={focused ? 2.2 : 1.8} />
-              <Text style={[st.label, { color: focused ? colors.primary : colors.faint }]} numberOfLines={1}>{label}</Text>
+              <Text style={[st.label, { color: focused ? colors.primary : colors.faint }]} numberOfLines={1}>{tr(label)}</Text>
             </Pressable>
           );
         })}

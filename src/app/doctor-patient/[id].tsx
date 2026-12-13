@@ -4,7 +4,8 @@ import { View } from 'react-native';
 
 import { api } from '@/lib/api';
 import { useApi } from '@/lib/auth';
-import { fmtPhone } from '@/lib/format';
+import { fmtDate, fmtPhone } from '@/lib/format';
+import { tr } from '@/lib/i18n';
 import type { Appointment, Protocol } from '@/lib/types';
 import { Button, Card, Empty, ErrorState, InfoLine, Loading, Notice, Row, Screen, Section, Segmented, T } from '@/ui/components';
 import { AppointmentCard, Avatar, ProtocolCard } from '@/ui/domain';
@@ -14,7 +15,18 @@ interface CardData {
   patient: { id: number; fio: string; dob: string; age: number | null; sex: string; phone: string; iin: string; address: string; note: string };
   history: Appointment[];
   protocols: Protocol[];
+  questionnaires: { recordId: number; date: string; time: string; doctorName: string; at: number | null; q: Record<string, string> }[];
+  followups: { id: number; dueDate: string; note: string; done: boolean }[];
 }
+
+const Q_LABELS: [string, string][] = [
+  ['complaints', 'Жалобы'],
+  ['since', 'Как давно'],
+  ['meds', 'Лекарства'],
+  ['allergies', 'Аллергии'],
+  ['chronic', 'Хронические заболевания'],
+  ['notes', 'Дополнительно'],
+];
 
 export default function DoctorPatient() {
   const { id, branchId, recordId } = useLocalSearchParams<{ id: string; branchId?: string; recordId?: string }>();
@@ -64,6 +76,21 @@ export default function DoctorPatient() {
               {d.patient.address ? <InfoLine icon="pin" text={d.patient.address} /> : null}
               {d.patient.note ? <InfoLine icon="alert" text={d.patient.note} color={colors.warning} /> : null}
             </Card>
+
+            {d.questionnaires.slice(0, 2).map((x) => (
+              <Card key={x.recordId} tone={colors.primarySoft} style={{ gap: 6 }}>
+                <T variant="h3">Анкета перед приёмом {fmtDate(x.date)}, {x.time}</T>
+                {Q_LABELS.filter(([k]) => x.q[k]).map(([k, label]) => (
+                  <View key={k}>
+                    <T variant="label">{label}</T>
+                    <T>{x.q[k]}</T>
+                  </View>
+                ))}
+              </Card>
+            ))}
+            {d.followups.filter((f) => !f.done).map((f) => (
+              <Notice key={f.id} icon="calendar-clock" text={`${tr('Контрольный визит назначен до')} ${fmtDate(f.dueDate)}${f.note ? ` · ${f.note}` : ''}`} />
+            ))}
 
             <Button
               title="Заполнить протокол"

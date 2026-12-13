@@ -10,6 +10,7 @@ import type { Protocol } from '@/lib/types';
 import { Badge, Button, Card, ErrorState, InfoLine, Loading, Notice, Row, Screen, T } from '@/ui/components';
 import { ProtocolView } from '@/ui/domain';
 import { colors } from '@/ui/theme';
+import { tr } from '@/lib/i18n';
 
 function asText(p: Protocol) {
   const lines = [p.title, `${fmtDate(p.date)} · ${p.doctorName} · ${p.branchName}`, ''];
@@ -76,7 +77,7 @@ export default function ProtocolScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: p?.title ? 'Протокол' : 'Загрузка…' }} />
+      <Stack.Screen options={{ title: tr(p?.title ? 'Протокол' : 'Загрузка…') }} />
       <Screen refreshing={q.refreshing} onRefresh={q.refresh}>
         {q.loading && !p ? <Loading /> : null}
         {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}

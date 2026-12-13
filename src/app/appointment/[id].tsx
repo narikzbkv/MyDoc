@@ -9,14 +9,16 @@ import { prepFor } from '@/lib/prep';
 import type { Appointment, Protocol } from '@/lib/types';
 import { Badge, Button, Card, ErrorState, InfoLine, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { ProtocolCard, statusTone } from '@/ui/domain';
+import { VisitActions } from '@/ui/visit';
+import { tr } from '@/lib/i18n';
 import { colors } from '@/ui/theme';
 
 function confirm(title: string, message: string): Promise<boolean> {
-  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm?.(`${title}\n${message}`) ?? true);
+  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm?.(`${tr(title)}\n${message}`) ?? true);
   return new Promise((resolve) =>
-    Alert.alert(title, message, [
-      { text: 'Нет', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'Да, отменить', style: 'destructive', onPress: () => resolve(true) },
+    Alert.alert(tr(title), message, [
+      { text: tr('Нет'), style: 'cancel', onPress: () => resolve(false) },
+      { text: tr('Да, отменить'), style: 'destructive', onPress: () => resolve(true) },
     ]),
   );
 }
@@ -32,7 +34,7 @@ export default function AppointmentScreen() {
   const related = (protocols.data ?? []).filter((p) => a && p.branchId === a.branchId && (p.recordId === a.id || p.date === a.date));
 
   const cancel = async () => {
-    if (!a || !(await confirm('Отменить запись?', `${fmtDate(a.date)}, ${a.timeFrom}. Время освободится для других пациентов.`))) return;
+    if (!a || !(await confirm('Отменить запись?', `${fmtDate(a.date)}, ${a.timeFrom}. ${tr('Время освободится для других пациентов.')}`))) return;
     setBusy(true);
     setError(null);
     try {
@@ -62,6 +64,8 @@ export default function AppointmentScreen() {
         <InfoLine icon="user" text={`${a.doctorName}${a.doctorPosition ? `, ${a.doctorPosition}` : ''}`} color={colors.text} />
         <InfoLine icon="hospital" text={a.branchName} color={colors.text} />
       </Card>
+
+      <VisitActions a={a} onCancel={cancel} />
 
       <Section title="Услуги">
         <Card>

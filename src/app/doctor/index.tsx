@@ -7,7 +7,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useApi, useAuth, useClinics } from '@/lib/auth';
 import { addDays, dayNum, fmtDate, todayKz, weekday } from '@/lib/format';
 import type { Appointment } from '@/lib/types';
-import { Empty, ErrorState, Loading, Row, Screen, ScrollChips, Section, T } from '@/ui/components';
+import { Empty, ErrorState, Loading, Notice, Row, Screen, ScrollChips, Section, T } from '@/ui/components';
+import { tr } from '@/lib/i18n';
 import { AppointmentCard } from '@/ui/domain';
 import { AppHeader } from '@/ui/header';
 import { colors, radius } from '@/ui/theme';
@@ -17,6 +18,20 @@ interface Schedule {
   appointments: Appointment[];
   summary: { total: number; cancelled: number; done: number; minutes: number };
   workHours: { from: number; to: number }[];
+  extra: Record<string, { confirm: 'yes' | 'no' | null; arrived: boolean; questionnaire: boolean; protocolDone: boolean }>;
+  unfilled: number;
+}
+
+type Tag = { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'sky' };
+function tagsOf(a: Appointment, x?: Schedule['extra'][string]): Tag[] {
+  if (!x || a.cancelled) return [];
+  const t: Tag[] = [];
+  if (x.arrived) t.push({ label: 'В клинике', tone: 'success' });
+  else if (x.confirm === 'yes') t.push({ label: 'Подтвердил визит', tone: 'sky' });
+  if (x.questionnaire) t.push({ label: 'Анкета', tone: 'info' });
+  if (x.protocolDone) t.push({ label: 'Протокол ✓', tone: 'success' });
+  else if (a.end < Date.now() / 1000 && a.status !== 3) t.push({ label: 'Протокол не заполнен', tone: 'warning' });
+  return t;
 }
 
 function Stat({ value, label }: { value: string | number; label: string }) {
@@ -75,6 +90,10 @@ export default function DoctorSchedule() {
         </LinearGradient>
       ) : null}
 
+      {q.data?.unfilled ? (
+        <Notice tone="warning" icon="notebook" text={tr('Незаполненных протоколов за день: {0}. Откройте приём и заполните протокол.', q.data.unfilled)} />
+      ) : null}
+
       <Section title="Записи пациентов">
         {q.loading && !q.data ? <Loading /> : null}
         {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}
@@ -84,6 +103,7 @@ export default function DoctorSchedule() {
             key={a.id}
             a={a}
             showPatient
+            tags={tagsOf(a, q.data?.extra[String(a.id)])}
             onPress={() => router.push({ pathname: '/doctor-patient/[id]', params: { id: String(a.patientId), branchId: String(a.branchId), recordId: String(a.id) } })}
           />
         ))}

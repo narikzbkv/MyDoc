@@ -10,6 +10,7 @@ import type { Catalog } from '@/ui/catalog';
 import { Chip, Empty, Icon, IconBubble, Loading, Row, ScrollChips, T, type IconName } from '@/ui/components';
 import { categoryIcon } from '@/ui/icons';
 import { colors, fonts, radius } from '@/ui/theme';
+import { tr } from '@/lib/i18n';
 
 interface Doctor { id: number; fullname: string; position: string; rating: number | null }
 interface Hit { key: string; icon: IconName; title: string; sub: string; onPress: () => void }
@@ -105,7 +106,7 @@ export default function Search() {
             autoFocus
             value={q}
             onChangeText={setQ}
-            placeholder="Врач, услуга, запись, раздел…"
+            placeholder={tr('Врач, услуга, запись, раздел…')}
             placeholderTextColor={colors.faint}
             style={st.text}
             returnKeyType="search"
@@ -138,7 +139,7 @@ export default function Search() {
           ) : (
             groups.map((g) => (
               <View key={g.title} style={{ gap: 8 }}>
-                <T variant="caption">{g.title.toUpperCase()}</T>
+                <T variant="caption">{tr(g.title).toUpperCase()}</T>
                 <View style={st.group}>
                   {g.hits.map((h, i) => (
                     <Pressable key={h.key} onPress={h.onPress} style={({ pressed }) => [st.hit, i > 0 && st.sep, pressed && { opacity: 0.8 }]}>

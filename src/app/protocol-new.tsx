@@ -3,7 +3,10 @@ import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
+import { tr } from '@/lib/i18n';
+import { dropDraft, isQueued, loadDraft, saveDraft } from '@/lib/offline';
 import { useApi } from '@/lib/auth';
+import { fmtDate } from '@/lib/format';
 import type { Protocol, ProtocolField, ProtocolTemplate } from '@/lib/types';
 import { Badge, Button, Card, Chip, ErrorState, Input, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { colors } from '@/ui/theme';
@@ -53,7 +56,24 @@ function FieldEditor({ f, value, onChange }: { f: ProtocolField; value: string; 
   }
   const multiline = f.type === 'textarea';
   const placeholder = f.type === 'mkb' ? 'Код МКБ-10 и диагноз' : f.type === 'date' ? 'ДД.ММ.ГГГГ' : f.type === 'datetime' ? 'ДД.ММ.ГГГГ ЧЧ:ММ' : undefined;
-  return <Input label={f.label || undefined} value={value} onChangeText={onChange} multiline={multiline} placeholder={placeholder} />;
+  return (
+    <View style={{ gap: 8 }}>
+      <Input label={f.label || undefined} value={value} onChangeText={onChange} multiline={multiline} placeholder={placeholder} />
+      {f.suggestions?.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {f.suggestions.map((sug) => (
+            <Pressable
+              key={sug}
+              onPress={() => onChange(value.trim() && multiline ? `${value.trim()}\n${sug}` : sug)}
+              style={{ backgroundColor: colors.skySoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, maxWidth: '100%' }}
+            >
+              <T variant="small" color="#0B7DB8" numberOfLines={1}>+ {sug}</T>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 export default function ProtocolNew() {
@@ -65,10 +85,23 @@ export default function ProtocolNew() {
   const [values, setValues] = useState<string[][]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [followDays, setFollowDays] = useState<number | null>(null);
+  const [followNote, setFollowNote] = useState('');
+  const [restored, setRestored] = useState(false);
+  // Прошлые протоколы пациента — чтобы скопировать данные из предыдущего осмотра по тому же шаблону.
+  const card = useApi<{ protocols: Protocol[] }>(editing ? null : `/doctor/patients/${p.patientId}`);
+  const draftKey = (t: ProtocolTemplate) => `proto:${p.patientId}:${p.recordId ?? ''}:${t.id}`;
 
-  const choose = (t: ProtocolTemplate) => {
+  const choose = async (t: ProtocolTemplate) => {
     setTpl(t);
-    setValues(t.groups.map((g) => g.fields.map((f) => f.value ?? '')));
+    const draft = await loadDraft<string[][]>(draftKey(t));
+    setRestored(Boolean(draft));
+    setValues(draft ?? t.groups.map((g) => g.fields.map((f) => f.value ?? '')));
+  };
+  const previous = tpl && !editing ? (card.data?.protocols ?? []).find((x) => x.title === tpl.title) : undefined;
+  const copyPrevious = () => {
+    if (!tpl || !previous) return;
+    setValues(tpl.groups.map((g) => g.fields.map((f, fi) => previous.groups.find((pg) => pg.name === g.name)?.fields[fi]?.value || f.value || '')));
   };
   // Редактирование: структура и значения — из сохранённого протокола.
   useEffect(() => {
@@ -79,7 +112,12 @@ export default function ProtocolNew() {
   }, [eq.data, tpl]);
 
   const setValue = (gi: number, fi: number, v: string) =>
-    setValues((prev) => prev.map((row, i) => (i === gi ? row.map((x, j) => (j === fi ? v : x)) : row)));
+    setValues((prev) => {
+      const next = prev.map((row, i) => (i === gi ? row.map((x, j) => (j === fi ? v : x)) : row));
+      // Автосохранение черновика на устройстве — ничего не потеряется без сети или при закрытии.
+      if (tpl && !editing) void saveDraft(draftKey(tpl), next);
+      return next;
+    });
 
   const save = async () => {
     if (!tpl) return;
@@ -96,8 +134,15 @@ export default function ProtocolNew() {
           record_id: p.recordId ? Number(p.recordId) : undefined,
           template_id: tpl.id,
           values,
+          followup: followDays ? { days: followDays, note: followNote } : undefined,
         },
+        queue: 'protocol',
       });
+      if (!editing) await dropDraft(draftKey(tpl));
+      if (isQueued(saved)) {
+        setError(tr('Нет интернета: протокол сохранён на устройстве и будет отправлен автоматически.'));
+        return;
+      }
       if (editing) router.back();
       else router.replace({ pathname: '/protocol/[id]', params: { id: saved.id, patientId: p.patientId } });
     } catch (e) {
@@ -109,7 +154,7 @@ export default function ProtocolNew() {
 
   return (
     <>
-      <Stack.Screen options={{ title: editing ? 'Редактирование' : tpl ? 'Заполнение протокола' : 'Выбор шаблона' }} />
+      <Stack.Screen options={{ title: tr(editing ? 'Редактирование' : tpl ? 'Заполнение протокола' : 'Выбор шаблона') }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
         <Screen>
           {p.patientName ? <T variant="small">Пациент: {p.patientName}</T> : null}
@@ -119,10 +164,10 @@ export default function ProtocolNew() {
               {tq.loading && !tq.data ? <Loading text="Загружаем шаблоны MyDoc…" /> : null}
               {tq.error ? <ErrorState message={tq.error} onRetry={tq.reload} /> : null}
               {tq.data?.map((t) => (
-                <Card key={t.id} onPress={() => choose(t)}>
+                <Card key={t.id} onPress={() => void choose(t)}>
                   <T variant="h3">{t.title}</T>
                   <Row>
-                    <Badge label={`${t.groups.reduce((n, g) => n + g.fields.length, 0)} полей`} tone="info" />
+                    <Badge label={tr('{0} полей', t.groups.reduce((n, g) => n + g.fields.length, 0))} tone="info" />
                   </Row>
                 </Card>
               ))}
@@ -137,6 +182,10 @@ export default function ProtocolNew() {
                   </Pressable>
                 ) : null}
               </Card>
+              {restored ? <Notice icon="refresh" text="Восстановлен несохранённый черновик." /> : null}
+              {previous ? (
+                <Button title={tr('Скопировать из протокола от {0}', fmtDate(previous.date))} icon="files" variant="secondary" small onPress={copyPrevious} />
+              ) : null}
               {tpl.groups.map((g, gi) =>
                 g.fields.length ? (
                   <Section key={`${g.num}-${gi}`} title={g.name}>
@@ -148,6 +197,19 @@ export default function ProtocolNew() {
                   </Section>
                 ) : null,
               )}
+              {!editing ? (
+                <Section title="Контрольный визит">
+                  <Card style={{ gap: 10 }}>
+                    <T variant="small">Пациенту придёт уведомление и напоминание за 3 дня, запись — в одно касание.</T>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {[7, 14, 30, 90, 180].map((d) => (
+                        <Chip key={d} label={tr('Через {0} дн.', d)} active={followDays === d} onPress={() => setFollowDays(followDays === d ? null : d)} />
+                      ))}
+                    </View>
+                    {followDays ? <Input value={followNote} onChangeText={setFollowNote} placeholder="Комментарий для пациента (например: сдать ОАК)" /> : null}
+                  </Card>
+                </Section>
+              ) : null}
               <Notice tone="warning" text="Метода записи осмотра в API MyDoc пока нет: протокол сохранится в приложении в формате MyDoc и будет виден вам и пациенту." />
               {error ? <Notice tone="warning" icon="alert" text={error} /> : null}
               <Button title={editing ? 'Сохранить изменения' : 'Сохранить протокол'} icon="check" loading={busy} onPress={save} />

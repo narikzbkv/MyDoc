@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 import { publicUser } from '@/server/access';
-import { checkOtp, doctorBranchIds, findDoctor, findPatients, guardAttempts, resetAttempts } from '@/server/auth';
+import { checkOtp, doctorBranchIds, findDoctor, findPatients, guardAttempts, isManager, resetAttempts } from '@/server/auth';
 import { config } from '@/server/config';
 import { warmUp } from '@/server/directory';
 import { handler, HttpError, readJson } from '@/server/http';
@@ -37,6 +37,7 @@ export const POST = handler(async (req) => {
     patientIds: [],
     doctorId: doctor.id,
     doctorName: doctor.fullname,
+    manager: await isManager(doctor.id, doctor.fullname),
   });
   const patients = session.roles.includes('patient') ? [] : await findPatients(phone);
   warmUp();

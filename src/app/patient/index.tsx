@@ -3,11 +3,13 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useApi, useClinics } from '@/lib/auth';
-import { relative } from '@/lib/format';
+import { api } from '@/lib/api';
+import { fmtDate, relative } from '@/lib/format';
+import { tr } from '@/lib/i18n';
 import { prepFor } from '@/lib/prep';
 import type { Appointment, Protocol } from '@/lib/types';
 import { CategoryShelf, type Catalog } from '@/ui/catalog';
-import { Card, ErrorState, Icon, IconBubble, LinkText, Loading, Row, Screen, SearchBar, Section, T, type IconName } from '@/ui/components';
+import { Button, Card, ErrorState, Icon, IconBubble, LinkText, Loading, Row, Screen, SearchBar, Section, T, type IconName } from '@/ui/components';
 import { NextVisitCard, ProtocolCard } from '@/ui/domain';
 import { AppHeader } from '@/ui/header';
 import { colors, radius } from '@/ui/theme';
@@ -45,6 +47,11 @@ export default function PatientHome() {
   const appts = useApi<{ upcoming: Appointment[]; past: Appointment[] }>('/patient/appointments', { refetchOnFocus: true });
   const protocols = useApi<Protocol[]>('/patient/protocols');
   const catalog = useApi<Catalog>(clinic ? `/catalog?branch_id=${clinic.id}` : null);
+  const follow = useApi<{ id: number; branchId: number; doctorId: number; doctorName: string; serviceId: number | null; serviceName: string | null; dueDate: string; note: string }[]>(
+    '/patient/followups',
+    { refetchOnFocus: true },
+  );
+  const myFollow = (follow.data ?? []).filter((f) => f.branchId === clinic?.id);
 
   const next = appts.data?.upcoming.filter((a) => a.branchId === clinic?.id) ?? [];
   const lastProtocol = protocols.data?.find((p) => p.branchId === clinic?.id);
@@ -86,7 +93,7 @@ export default function PatientHome() {
         <NextVisitCard
           a={next[0]}
           onPress={() => router.push(`/appointment/${next[0].id}`)}
-          hint={prep ? `${relative(next[0].start)}. ${prep}` : relative(next[0].start)}
+          hint={prep ? `${relative(next[0].start)}. ${tr(prep)}` : relative(next[0].start)}
         />
       ) : null}
       {next.length > 1 ? (
@@ -94,6 +101,39 @@ export default function PatientHome() {
           <LinkText title={`Ещё записей: ${next.length - 1}`} onPress={() => router.push('/patient/appointments')} />
         </Row>
       ) : null}
+
+      {myFollow.map((f) => (
+        <Card key={f.id} tone={colors.warningSoft} style={{ gap: 8 }}>
+          <Row gap={10}>
+            <IconBubble name="calendar-clock" size={42} bg="#fff" color={colors.warning} />
+            <View style={{ flex: 1 }}>
+              <T variant="h3">Контрольный визит до {fmtDate(f.dueDate)}</T>
+              <T variant="small">{f.doctorName}{f.note ? ` · ${f.note}` : ''}</T>
+            </View>
+          </Row>
+          <Row gap={8}>
+            <Button
+              title="Записаться"
+              icon="calendar-plus"
+              small
+              style={{ flex: 1 }}
+              onPress={() =>
+                bookHere(f.serviceId ? { serviceId: String(f.serviceId), serviceName: f.serviceName ?? '', staffId: String(f.doctorId), staffName: f.doctorName } : { staffId: String(f.doctorId), staffName: f.doctorName })
+              }
+            />
+            <Button
+              title="Уже записан(а)"
+              variant="light"
+              small
+              style={{ flex: 1 }}
+              onPress={async () => {
+                await api('/patient/followups', { method: 'POST', body: { id: f.id } }).catch(() => undefined);
+                follow.reload();
+              }}
+            />
+          </Row>
+        </Card>
+      ))}
 
       <View style={st.medcard}>
         <T variant="h2">Моя медкарта</T>
@@ -122,7 +162,7 @@ export default function PatientHome() {
 
       {clinic
         ? catalog.data?.categories.map((c, i) => (
-            <CategoryShelf key={c.id} title={c.name} services={c.services.slice(0, 8)} branchId={clinic.id} index={i + 1} onAll={() => bookHere({ q: c.name })} />
+            <CategoryShelf key={c.id} title={c.name} services={c.services.slice(0, 8)} phoneOnly={c.phoneOnly} branchId={clinic.id} index={i + 1} onAll={c.services.length ? () => bookHere({ q: c.name }) : undefined} />
           ))
         : null}
 

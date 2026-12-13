@@ -6,6 +6,7 @@ import { fmtPhone } from '@/lib/format';
 import { Button, Card, InfoLine, Notice, Row, Screen, Section, T, Toggle } from '@/ui/components';
 import { AppHeader } from '@/ui/header';
 import { Avatar } from '@/ui/domain';
+import { LangSwitch } from '@/ui/lang-switch';
 import { RoleSwitch } from '@/ui/role-switch';
 
 export default function DoctorProfile() {
@@ -31,6 +32,11 @@ export default function DoctorProfile() {
         </Card>
       </Section>
       <Notice text="Права доступа проверяются на сервере для каждого запроса: вы видите только клиники и пациентов, к которым у вас есть доступ в MyDoc." />
+      <Section title="Язык приложения">
+        <Card>
+          <LangSwitch />
+        </Card>
+      </Section>
       <Section title="Безопасность">
         <Card>
           <Toggle

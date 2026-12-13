@@ -101,4 +101,4 @@ export function warmUp() {
   })();
 }
 
-export { apiGet };
+export { apiGet, getList };

@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { LangProvider, tr } from '@/lib/i18n';
 import { LockProvider, useLock } from '@/lib/lock';
 import { BootScreen } from '@/ui/components';
 import { LockScreen } from '@/ui/pin';
@@ -23,7 +24,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
           headerShadowVisible: false,
           headerTintColor: colors.primary,
           headerTitleStyle: { fontFamily: fonts.display, fontSize: 20, color: colors.ink },
-          headerBackTitle: 'Назад',
+          headerBackTitle: tr('Назад'),
           contentStyle: { backgroundColor: colors.bg },
         }}
       >
@@ -32,15 +33,17 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="pin-setup" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="patient" options={{ headerShown: false }} />
         <Stack.Screen name="doctor" options={{ headerShown: false }} />
-        <Stack.Screen name="book" options={{ title: 'Запись на приём' }} />
-        <Stack.Screen name="appointment/[id]" options={{ title: 'Запись' }} />
-        <Stack.Screen name="protocol/[id]" options={{ title: 'Заключение' }} />
-        <Stack.Screen name="doctor-patient/[id]" options={{ title: 'Карточка пациента' }} />
-        <Stack.Screen name="protocol-new" options={{ title: 'Протокол' }} />
-        <Stack.Screen name="chats" options={{ title: 'Мои чаты' }} />
-        <Stack.Screen name="chat/[id]" options={{ title: 'Чат' }} />
-        <Stack.Screen name="notifications" options={{ title: 'Уведомления' }} />
+        <Stack.Screen name="book" options={{ title: tr('Запись на приём') }} />
+        <Stack.Screen name="appointment/[id]" options={{ title: tr('Запись') }} />
+        <Stack.Screen name="protocol/[id]" options={{ title: tr('Заключение') }} />
+        <Stack.Screen name="doctor-patient/[id]" options={{ title: tr('Карточка пациента') }} />
+        <Stack.Screen name="protocol-new" options={{ title: tr('Протокол') }} />
+        <Stack.Screen name="chats" options={{ title: tr('Мои чаты') }} />
+        <Stack.Screen name="chat/[id]" options={{ title: tr('Чат') }} />
+        <Stack.Screen name="notifications" options={{ title: tr('Уведомления') }} />
         <Stack.Screen name="search" options={{ headerShown: false, animation: 'fade' }} />
+        <Stack.Screen name="register" options={{ title: tr('Новый пациент') }} />
+        <Stack.Screen name="questionnaire" options={{ title: tr('Анкета перед приёмом') }} />
       </Stack>
       {lock.locked ? <LockScreen /> : null}
     </View>
@@ -66,9 +69,11 @@ export default function RootLayout() {
     TenorSans_400Regular,
   });
   return (
-    <AuthProvider>
-      <StatusBar style="dark" />
-      <WithLock fontsReady={loaded || Boolean(error)} />
-    </AuthProvider>
+    <LangProvider>
+      <AuthProvider>
+        <StatusBar style="dark" />
+        <WithLock fontsReady={loaded || Boolean(error)} />
+      </AuthProvider>
+    </LangProvider>
   );
 }

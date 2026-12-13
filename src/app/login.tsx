@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { phoneInput, phoneMask } from '@/lib/format';
 import type { LoginResult, Role } from '@/lib/types';
 import { Button, Card, Icon, Input, Notice, Row, Segmented, T } from '@/ui/components';
+import { LangSwitch } from '@/ui/lang-switch';
 import { colors, fonts, gradients, radius } from '@/ui/theme';
 
 export default function Login() {
@@ -79,7 +80,10 @@ export default function Login() {
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-            <View style={{ padding: 24, paddingTop: 30, gap: 10 }}>
+            <View style={{ paddingHorizontal: 24, paddingTop: 12, alignItems: 'flex-end' }}>
+              <LangSwitch light align="flex-end" />
+            </View>
+            <View style={{ padding: 24, paddingTop: 12, gap: 10 }}>
               <Row gap={12}>
                 <View style={{ width: 52, height: 52, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="heart-pulse" size={28} color="#fff" stroke={2} />
@@ -134,8 +138,9 @@ export default function Login() {
                       autoCapitalize="none"
                       onSubmitEditing={phoneOk && password ? loginPatient : undefined}
                     />
-                    <T variant="small">Пароль приходит в WhatsApp после первой записи в клинику, подключённую к MyDoc.</T>
+                    <T variant="small">Пароль приходит в WhatsApp после первой записи и указан в листе осмотра. Забыли пароль — запросите его у чат-бота клиники в WhatsApp.</T>
                     <Button title="Войти" icon="arrow-right" onPress={loginPatient} loading={busy} disabled={!phoneOk || !password} />
+                    <Button title="Я впервые — зарегистрироваться" icon="user-plus" variant="secondary" onPress={() => router.push('/register')} />
                   </>
                 ) : (
                   <>

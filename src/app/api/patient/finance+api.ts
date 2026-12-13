@@ -1,13 +1,15 @@
 import { almaty, enrich, journalOfPatients } from '@/server/appointments';
 import { branchMap, cashboxes } from '@/server/directory';
 import { handler } from '@/server/http';
-import { getAllCursor } from '@/server/mydoc';
+import { getAllCursor, getAllPages } from '@/server/mydoc';
 import { requireSession } from '@/server/session';
 
 interface PaymentRow {
   id: number; operation_type: string; record_id: number; cash_id: number; client_id: number; money: string;
   status: number; date: number; date_added: number; branch_id: number; check_id: number;
 }
+
+interface CheckRow { id: number; parent_id: number; number: string; patient_id: number; money: number; type: number; time: number; url: string; status: number; branch_id: number }
 
 /** Платежи, оплаты бонусами и суммы к оплате — строго раздельно по клиникам. */
 export const GET = handler(async (req) => {
@@ -20,12 +22,13 @@ export const GET = handler(async (req) => {
   const byBranch = new Map<number, {
     branchId: number; branchName: string; paidTotal: number; bonusPaid: number; refunds: number; due: number;
     payments: { id: number; date: string; amount: number; method: string; type: string; cancelled: boolean; recordId: number; hasCheck: boolean }[];
+    checks: { id: number; number: string; date: string; amount: number; refund: boolean; url: string }[];
   }>();
   const bucket = (id: number) => {
     let b = byBranch.get(id);
     if (!b) {
       const br = bmap.get(id);
-      b = { branchId: id, branchName: br?.short_name || br?.name || `Филиал ${id}`, paidTotal: 0, bonusPaid: 0, refunds: 0, due: 0, payments: [] };
+      b = { branchId: id, branchName: br?.short_name || br?.name || `Филиал ${id}`, paidTotal: 0, bonusPaid: 0, refunds: 0, due: 0, payments: [], checks: [] };
       byBranch.set(id, b);
     }
     return b;
@@ -59,6 +62,17 @@ export const GET = handler(async (req) => {
     const left = a.totalCost - (paidByRecord.get(a.id) ?? 0);
     if (left > 0) bucket(a.branchId).due += left;
   }
-  for (const b of byBranch.values()) b.payments.sort((x, y) => y.id - x.id);
+  // Фискальные чеки ОФД (/paymentchecks) — со ссылкой на чек в ОФД.
+  for (const id of s.patientIds) {
+    for (const c of await getAllPages<CheckRow>('/paymentchecks', { patient_id: id, status: 1 }, 60_000, 2)) {
+      bucket(c.branch_id).checks.push({
+        id: c.id, number: c.number, date: almaty(c.time).date, amount: Number(c.money) || 0, refund: c.type === 3, url: /^https?:\/\//.test(c.url) ? c.url : '',
+      });
+    }
+  }
+  for (const b of byBranch.values()) {
+    b.payments.sort((x, y) => y.id - x.id);
+    b.checks.sort((x, y) => y.id - x.id);
+  }
   return Array.from(byBranch.values());
 });

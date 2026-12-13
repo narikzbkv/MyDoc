@@ -1,6 +1,9 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { getLang, tr } from './i18n';
+import { enqueue, flushOutbox, readCache, setOnline, writeCache } from './offline';
+
 /**
  * Базовый адрес BFF. В разработке API-роуты обслуживает тот же dev-сервер Expo (в т.ч. через --tunnel),
  * поэтому адрес берётся из hostUri манифеста. Для отдельного деплоя — EXPO_PUBLIC_API_URL.
@@ -38,28 +41,61 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+/** Запросы, которые нельзя кэшировать или ставить в очередь (вход, счётчики). */
+const NO_CACHE = /^\/(auth|health)|count=1/;
+
+export async function api<T>(
+  path: string,
+  opts: { method?: string; body?: unknown; auth?: boolean; queue?: string } = {},
+): Promise<T> {
+  const method = opts.method ?? 'GET';
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api${path}`, {
-      method: opts.method ?? 'GET',
+      method,
       headers: {
         Accept: 'application/json',
+        'Accept-Language': getLang(),
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
         ...(token && opts.auth !== false ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
-    throw new ApiError('Нет соединения с сервером. Проверьте интернет и повторите.', 0);
+    setOnline(false);
+    // Нет сети: GET — из сохранённых данных, изменения — в очередь отправки.
+    if (method === 'GET' && !NO_CACHE.test(path)) {
+      const c = await readCache<T>(path);
+      if (c) return c.data;
+    }
+    if (opts.queue && method !== 'GET') {
+      await enqueue({ path, method, body: opts.body, label: opts.queue });
+      return { queued: true } as T;
+    }
+    throw new ApiError(tr('Нет соединения с сервером. Проверьте интернет и повторите.'), 0);
   }
+  setOnline(true);
   let json: { ok: boolean; data?: T; error?: string };
   try {
     json = await res.json();
   } catch {
-    throw new ApiError(`Сервер ответил с ошибкой (${res.status})`, res.status);
+    throw new ApiError(`${tr('Сервер ответил с ошибкой')} (${res.status})`, res.status);
   }
   if (res.status === 401 && opts.auth !== false) onUnauthorized?.();
-  if (!res.ok || !json.ok) throw new ApiError(json.error || 'Ошибка запроса', res.status);
+  if (!res.ok || !json.ok) throw new ApiError(tr(json.error || 'Ошибка запроса'), res.status);
+  if (method === 'GET' && !NO_CACHE.test(path)) void writeCache(path, json.data);
   return json.data as T;
+}
+
+/** Отправка очереди изменений, накопленных без сети. */
+export function syncOutbox() {
+  return flushOutbox(async (i) => {
+    try {
+      await api(i.path, { method: i.method, body: i.body });
+      return true;
+    } catch (e) {
+      // нет сети — оставляем в очереди; ошибка сервера — снимаем, чтобы не зациклиться
+      return (e as ApiError).status !== 0;
+    }
+  });
 }

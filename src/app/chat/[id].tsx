@@ -5,8 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { isQueued } from '@/lib/offline';
 import { ErrorState, Icon, Loading, Row, T } from '@/ui/components';
 import { colors, fonts, radius } from '@/ui/theme';
+import { tr } from '@/lib/i18n';
 
 interface Msg { id: number; sender: 'patient' | 'doctor' | 'support' | 'system'; senderName: string; text: string; createdAt: number }
 interface ChatData { chat: { id: number; kind: 'support' | 'doctor'; title: string }; messages: Msg[] }
@@ -55,9 +57,14 @@ export default function Chat() {
     if (!body || sending) return;
     setSending(true);
     try {
-      await api(`/chats/${id}?role=${me}`, { method: 'POST', body: { text: body } });
+      const r = await api(`/chats/${id}?role=${me}`, { method: 'POST', body: { text: body }, queue: 'chat' });
       setText('');
-      await load();
+      if (isQueued(r)) {
+        // Без сети: показываем сообщение как «ожидает отправки», уйдёт из очереди автоматически.
+        setMsgs((m) => [...m, { id: -Date.now(), sender: me, senderName: '', text: body, createdAt: Math.floor(Date.now() / 1000) }]);
+      } else {
+        await load();
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -97,7 +104,9 @@ export default function Chat() {
                 <View style={[st.bubble, mine ? st.mine : st.theirs]}>
                   {!mine ? <T variant="caption" color={colors.primary}>{item.senderName.toUpperCase()}</T> : null}
                   <T color={mine ? '#fff' : colors.text}>{item.text}</T>
-                  <T variant="small" color={mine ? 'rgba(255,255,255,0.7)' : colors.faint} style={{ alignSelf: 'flex-end', fontSize: 11 }}>{hhmm(item.createdAt)}</T>
+                  <T variant="small" color={mine ? 'rgba(255,255,255,0.7)' : colors.faint} style={{ alignSelf: 'flex-end', fontSize: 11 }}>
+                    {item.id < 0 ? '⏳ ' : ''}{hhmm(item.createdAt)}
+                  </T>
                 </View>
               );
             }}
@@ -106,7 +115,7 @@ export default function Chat() {
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder="Сообщение…"
+              placeholder={tr('Сообщение…')}
               placeholderTextColor={colors.faint}
               style={st.input}
               multiline

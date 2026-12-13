@@ -67,18 +67,84 @@ CREATE TABLE IF NOT EXISTS protocols (
   mydoc_payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_protocols_patient ON protocols(patient_id);
+-- Подтверждение визита пациентом и отметка «Я в клинике» (в API нет метода смены статуса приёма).
+CREATE TABLE IF NOT EXISTS visits (
+  record_id INTEGER PRIMARY KEY,
+  patient_id INTEGER NOT NULL,
+  branch_id INTEGER NOT NULL,
+  doctor_id INTEGER NOT NULL DEFAULT 0,
+  confirm TEXT,
+  confirm_at INTEGER,
+  arrived_at INTEGER,
+  questionnaire TEXT,
+  questionnaire_at INTEGER,
+  stars INTEGER,
+  review TEXT,
+  review_at INTEGER
+);
+-- Лист ожидания более раннего времени.
+CREATE TABLE IF NOT EXISTS waitlist (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT NOT NULL,
+  patient_id INTEGER NOT NULL,
+  branch_id INTEGER NOT NULL,
+  service_id INTEGER NOT NULL,
+  service_name TEXT NOT NULL,
+  staff_id INTEGER NOT NULL,
+  staff_name TEXT NOT NULL,
+  before_date TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  checked_at INTEGER NOT NULL DEFAULT 0,
+  found_date TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+-- Контрольный визит, назначенный врачом.
+CREATE TABLE IF NOT EXISTS followups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  patient_id INTEGER NOT NULL,
+  phone TEXT NOT NULL,
+  branch_id INTEGER NOT NULL,
+  doctor_id INTEGER NOT NULL,
+  doctor_name TEXT NOT NULL,
+  service_id INTEGER,
+  service_name TEXT,
+  due_date TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  protocol_id TEXT,
+  created_at INTEGER NOT NULL,
+  notified INTEGER NOT NULL DEFAULT 0,
+  done INTEGER NOT NULL DEFAULT 0
+);
+-- Отслеживание журнала изменений MyDoc (/journaldatalog) по каждому пользователю.
+CREATE TABLE IF NOT EXISTS journal_watch (
+  phone TEXT PRIMARY KEY,
+  last_ts INTEGER NOT NULL
+);
+-- Изменения записей, сделанные из приложения (чтобы не дублировать уведомления из журнала MyDoc).
+CREATE TABLE IF NOT EXISTS app_actions (
+  record_id INTEGER NOT NULL,
+  at INTEGER NOT NULL
+);
 `;
 
-const g = globalThis as unknown as { __mydocDb?: DatabaseSync };
+const g = globalThis as unknown as { __mydocDb?: DatabaseSync; __mydocSchema?: string };
 
 export function db(): DatabaseSync {
-  if (g.__mydocDb) return g.__mydocDb;
+  if (g.__mydocDb) {
+    // Миграция без перезапуска сервера: CREATE ... IF NOT EXISTS идемпотентны.
+    if (g.__mydocSchema !== SCHEMA) {
+      g.__mydocDb.exec(SCHEMA);
+      g.__mydocSchema = SCHEMA;
+    }
+    return g.__mydocDb;
+  }
   const dir = path.resolve(process.cwd(), config.dataDir);
   fs.mkdirSync(dir, { recursive: true });
   const d = new DatabaseSync(path.join(dir, 'mydoc.db'));
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   d.exec(SCHEMA);
   g.__mydocDb = d;
+  g.__mydocSchema = SCHEMA;
   return d;
 }
 

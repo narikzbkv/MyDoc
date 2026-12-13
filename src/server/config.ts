@@ -10,7 +10,9 @@ export const config = {
   doctorDemoPassword: process.env.DOCTOR_DEMO_PASSWORD || '',
   patientSourceId: Number(process.env.PATIENT_SOURCE_ID) || 0,
   /** Ограничение MyDoc API: не более одного запроса в 2 секунды. */
-  minIntervalMs: 2050,
+  minIntervalMs: Number(process.env.MYDOC_MIN_INTERVAL_MS) || 2050,
+  /** Регистрация новых пациентов из приложения (POST /patients). */
+  allowRegistration: process.env.ALLOW_REGISTRATION !== '0',
   dataDir: process.env.DATA_DIR || 'data',
   /** Часовой пояс MyDoc: Asia/Almaty (UTC+5), без смещения в строках. */
   tzOffsetSec: 5 * 3600,

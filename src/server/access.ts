@@ -24,5 +24,6 @@ export function publicUser(s: Omit<Session, 'exp'>) {
     patientName: s.patientName ?? null,
     doctorName: s.doctorName ?? null,
     doctorId: s.doctorId ?? null,
+    manager: Boolean(s.manager),
   };
 }

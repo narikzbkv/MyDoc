@@ -7,6 +7,7 @@ import type { Appointment, Protocol } from '@/lib/types';
 import { Badge, Card, Icon, IconBubble, InfoLine, Row, T } from './components';
 import { categoryIcon } from './icons';
 import { colors, fonts } from './theme';
+import { tr } from '@/lib/i18n';
 
 export function statusTone(a: Appointment): 'info' | 'success' | 'warning' | 'danger' | 'neutral' {
   if (a.cancelled) return 'danger';
@@ -26,7 +27,7 @@ function DateBox({ date, muted }: { date: string; muted?: boolean }) {
   );
 }
 
-export function AppointmentCard({ a, onPress, showPatient }: { a: Appointment; onPress?: () => void; showPatient?: boolean }) {
+export function AppointmentCard({ a, onPress, showPatient, tags }: { a: Appointment; onPress?: () => void; showPatient?: boolean; tags?: { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'sky' }[] }) {
   return (
     <Card onPress={onPress}>
       <Row gap={12} style={{ alignItems: 'flex-start' }}>
@@ -46,6 +47,13 @@ export function AppointmentCard({ a, onPress, showPatient }: { a: Appointment; o
           )}
           {!showPatient && a.patientName ? <InfoLine icon="users" text={`Пациент: ${a.patientName}`} /> : null}
           <InfoLine icon="wallet" text={money(a.totalCost)} />
+          {tags?.length ? (
+            <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+              {tags.map((t) => (
+                <Badge key={t.label} label={t.label} tone={t.tone} />
+              ))}
+            </Row>
+          ) : null}
         </View>
       </Row>
     </Card>
@@ -60,7 +68,7 @@ export function NextVisitCard({ a, onPress, hint }: { a: Appointment; onPress: (
         <Row style={{ justifyContent: 'space-between' }}>
           <T variant="caption" color="rgba(255,255,255,0.75)">БЛИЖАЙШИЙ ПРИЁМ</T>
           <View style={{ backgroundColor: 'rgba(255,255,255,0.18)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
-            <T variant="caption" color="#fff">{a.statusLabel.toUpperCase()}</T>
+            <T variant="caption" color="#fff">{tr(a.statusLabel).toUpperCase()}</T>
           </View>
         </Row>
         <Row gap={14}>

@@ -10,8 +10,10 @@ import { useLock } from '@/lib/lock';
 import { Button, Card, Chip, ErrorState, Icon, IconBubble, Input, Loading, Notice, Row, Screen, Section, Sheet, T, Toggle, type IconName } from '@/ui/components';
 import { Avatar } from '@/ui/domain';
 import { AppHeader } from '@/ui/header';
+import { LangSwitch } from '@/ui/lang-switch';
 import { RoleSwitch } from '@/ui/role-switch';
 import { colors, radius } from '@/ui/theme';
+import { tr } from '@/lib/i18n';
 
 interface Settings {
   email: string; address: string; emergencyName: string; emergencyPhone: string; allergies: string; notifyApp: boolean; remindHours: number;
@@ -90,7 +92,7 @@ export default function Profile() {
                   { k: 'Карта в', v: d.main.clinic },
                 ].map((x) => (
                   <View key={x.k} style={st.chip}>
-                    <T variant="caption" color="rgba(255,255,255,0.7)">{x.k.toUpperCase()}</T>
+                    <T variant="caption" color="rgba(255,255,255,0.7)">{tr(x.k).toUpperCase()}</T>
                     <T variant="label" color="#fff" numberOfLines={1}>{x.v}</T>
                   </View>
                 ))}
@@ -147,6 +149,12 @@ export default function Profile() {
                   <Chip key={h} label={h === 2 ? '2 часа' : h === 24 ? '1 день' : '2 дня'} active={settings.remindHours === h} onPress={() => save({ remindHours: h }, false)} />
                 ))}
               </Row>
+            </Card>
+          </Section>
+
+          <Section title="Язык приложения">
+            <Card>
+              <LangSwitch />
             </Card>
           </Section>
 

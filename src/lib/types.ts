@@ -6,6 +6,7 @@ export interface User {
   patientName: string | null;
   doctorName: string | null;
   doctorId: number | null;
+  manager?: boolean;
 }
 
 export interface LoginResult {
@@ -47,6 +48,7 @@ export interface ProtocolField {
   template?: string;
   flags: string;
   value: string;
+  suggestions?: string[];
 }
 export interface ProtocolGroup { num: number; name: string; fields: ProtocolField[] }
 export interface Protocol {
@@ -78,4 +80,5 @@ export interface BookingStaff {
 export interface FinanceBranch {
   branchId: number; branchName: string; paidTotal: number; bonusPaid: number; refunds: number; due: number;
   payments: { id: number; date: string; amount: number; method: string; type: string; cancelled: boolean; recordId: number; hasCheck: boolean }[];
+  checks?: { id: number; number: string; date: string; amount: number; refund: boolean; url: string }[];
 }

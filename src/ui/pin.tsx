@@ -7,6 +7,7 @@ import { useLock } from '@/lib/lock';
 
 import { Icon, T } from './components';
 import { colors, fonts } from './theme';
+import { tr } from '@/lib/i18n';
 
 const KEYS: [string, string][] = [
   ['1', ''], ['2', 'ABC'], ['3', 'DEF'],
@@ -67,7 +68,7 @@ export function PinPad({
         <View style={st.logo}>
           <Icon name="heart-pulse" size={28} color="#fff" stroke={2} />
         </View>
-        <Text style={st.title}>{title}</Text>
+        <Text style={st.title}>{tr(title)}</Text>
         {subtitle ? <T variant="small" style={{ textAlign: 'center' }}>{subtitle}</T> : null}
       </View>
       <Animated.View style={[st.dots, { transform: [{ translateX: shake }] }]}>
@@ -85,7 +86,7 @@ export function PinPad({
         ))}
         <Key onPress={onBio} disabled={!onBio}>
           {onBio ? <Icon name="face-id" size={34} color={colors.primary} stroke={1.6} /> : null}
-          {onBio && bioLabel ? <Text style={[st.letters, { color: colors.primary }]}>{bioLabel}</Text> : null}
+          {onBio && bioLabel ? <Text style={[st.letters, { color: colors.primary }]}>{tr(bioLabel)}</Text> : null}
         </Key>
         <Key onPress={() => press('0')}>
           <Text style={st.digit}>0</Text>
@@ -143,7 +144,7 @@ export function LockScreen() {
             style={st.pill}
           >
             <Icon name="key" size={16} color="#fff" />
-            <Text style={st.pillText}>Забыли код?</Text>
+            <Text style={st.pillText}>{tr('Забыли код?')}</Text>
           </Pressable>
         }
         onComplete={async (pin) => {

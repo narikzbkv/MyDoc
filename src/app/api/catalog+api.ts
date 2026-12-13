@@ -1,5 +1,5 @@
 import { journalOfPatients } from '@/server/appointments';
-import { apiGet, servicesOf } from '@/server/directory';
+import { apiGet, getList, servicesOf } from '@/server/directory';
 import { handler, intParam, query } from '@/server/http';
 import { requireSession } from '@/server/session';
 
@@ -30,9 +30,16 @@ export const GET = handler(async (req) => {
     description: (full.get(x.id)?.description ?? '').trim(),
     promo: full.get(x.id)?.is_action === 1,
   }));
-  const categories = data.categories
-    .map((c) => ({ id: c.id, name: c.name, services: services.filter((x) => x.categoryId === c.id) }))
-    .filter((c) => c.services.length);
+  // Услуги без онлайн-записи (полный справочник /services + /servicecategories) — «через регистратуру».
+  const online = new Set(services.map((x) => x.id));
+  const cats = await getList<{ id: number; name: string }>('/servicecategories', { branch_id: branchId, limit: 100 }, 30 * 60_000);
+  const offline = Array.from(full.values())
+    .filter((x) => x.status === 1 && !online.has(x.id) && (x as { show_mydoc?: number }).show_mydoc !== 0)
+    .map((x) => ({ id: x.id, categoryId: x.cat_id, name: x.onlinename || x.name, cost: Number(x.cost) || 0, durationMin: Math.round((x.duration || 0) / 60) }));
+  const allCats = [...data.categories, ...cats.filter((c) => !data.categories.some((d) => d.id === c.id))];
+  const categories = allCats
+    .map((c) => ({ id: c.id, name: c.name, services: services.filter((x) => x.categoryId === c.id), phoneOnly: offline.filter((x) => x.categoryId === c.id) }))
+    .filter((c) => c.services.length || c.phoneOnly.length);
 
   // Рекомендации: категории, в которых пациент уже наблюдался, затем акции и ближайшие окна.
   const visited = new Map<number, number>();

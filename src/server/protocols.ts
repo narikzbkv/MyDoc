@@ -26,6 +26,7 @@ export interface ProtocolField {
   template?: string;
   flags: string;
   value: string;
+  suggestions?: string[];
 }
 
 export interface ProtocolGroup { num: number; name: string; fields: ProtocolField[] }
@@ -105,7 +106,8 @@ export async function fetchSeeing(q: Record<string, number>, ttlMs = 30_000) {
 export async function rowsToProtocols(rows: SeeingRow[]): Promise<Protocol[]> {
   const [bmap, umap] = await Promise.all([branchMap(), userMap()]);
   return rows
-    .filter((r) => r.status !== 0)
+    // По ответу MyDoc: готовое заключение — только status = 1 (остальное — черновики/удалённые).
+    .filter((r) => r.status === 1)
     .map((r) => {
       const groups = toGroups(r);
       return {
@@ -128,16 +130,32 @@ export async function rowsToProtocols(rows: SeeingRow[]): Promise<Protocol[]> {
 /** Шаблоны извлекаются из существующих протоколов MyDoc: структура, типы полей и варианты сохраняются. */
 export async function templates(): Promise<ProtocolTemplate[]> {
   const rows = (await getAllCursor<SeeingRow>('/patientseeing', {}, 10 * 60_000, 5)).filter((r) => r.status !== 0);
-  const byTitle = new Map<string, { row: SeeingRow; usage: number }>();
+  const byTitle = new Map<string, { row: SeeingRow; usage: number; all: SeeingRow[] }>();
   for (const r of rows.sort((a, b) => b.create_date - a.create_date)) {
     const title = [...r.details].sort((a, b) => a.group_num - b.group_num)[0]?.group_name.trim();
     if (!title) continue;
     const cur = byTitle.get(title);
-    if (cur) cur.usage++;
-    else byTitle.set(title, { row: r, usage: 1 });
+    if (cur) {
+      cur.usage++;
+      cur.all.push(r);
+    } else byTitle.set(title, { row: r, usage: 1, all: [r] });
   }
+  // Частые формулировки врачей по каждому полю — быстрые подсказки при заполнении.
+  const phrases = (all: SeeingRow[], groupName: string, label: string) => {
+    const freq = new Map<string, number>();
+    for (const r of all) {
+      for (const g of toGroups(r)) {
+        if (g.name !== groupName) continue;
+        for (const f of g.fields) {
+          const v = (f.value || '').trim();
+          if (f.label === label && v && v.length <= 160 && v !== (f.template ?? '').trim()) freq.set(v, (freq.get(v) ?? 0) + 1);
+        }
+      }
+    }
+    return Array.from(freq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => v);
+  };
   return Array.from(byTitle.entries())
-    .map(([title, { row, usage }]) => ({
+    .map(([title, { row, usage, all }]) => ({
       id: crypto.createHash('sha1').update(title).digest('hex').slice(0, 12),
       title,
       usage,
@@ -146,6 +164,7 @@ export async function templates(): Promise<ProtocolTemplate[]> {
         fields: g.fields.map((f) => ({
           ...f,
           value: f.type === 'textarea' || f.type === 'input' ? (f.template ?? '') : '',
+          suggestions: f.type === 'textarea' || f.type === 'input' ? phrases(all, g.name, f.label) : [],
         })),
       })),
     }))

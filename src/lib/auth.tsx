@@ -1,7 +1,8 @@
 import { useFocusEffect } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { api, setToken, setUnauthorizedHandler } from './api';
+import { api, setToken, setUnauthorizedHandler, syncOutbox } from './api';
+import { clearOffline, readCache, refreshOutboxCount, setCacheNamespace } from './offline';
 import { storage } from './storage';
 import type { Clinic, LoginResult, Role, User } from './types';
 
@@ -28,6 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [otherRoleAvailable, setOther] = useState<Role | null>(null);
 
   const logout = useCallback(async () => {
+    await clearOffline().catch(() => undefined);
+    setCacheNamespace(null);
     setToken(null);
     setUser(null);
     setRole(null);
@@ -48,9 +51,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (savedClinic) setClinicId((c) => ({ ...c, ...(JSON.parse(savedClinic) as Record<Role, number | null>) }));
         const raw = await storage.get('session');
         if (raw) {
-          const saved = JSON.parse(raw) as { token: string; role: Role };
+          const saved = JSON.parse(raw) as { token: string; role: Role; ns?: string };
           setToken(saved.token);
+          if (saved.ns) setCacheNamespace(saved.ns);
+          // /me кэшируется — без сети вход по сохранённой сессии всё равно работает.
           const me = await api<User>('/me');
+          if (!saved.ns) setCacheNamespace(me.phone);
+          void refreshOutboxCount();
           setUser(me);
           setRole(me.roles.includes(saved.role) ? saved.role : me.roles[0]);
         }
@@ -68,8 +75,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(r.user);
     setRole(nextRole);
     setOther(r.otherRoleAvailable);
-    await storage.set('session', JSON.stringify({ token: r.token, role: nextRole }));
+    setCacheNamespace(r.user.phone);
+    await storage.set('session', JSON.stringify({ token: r.token, role: nextRole, ns: r.user.phone }));
   }, []);
+
+  // Отправка изменений, накопленных без сети: при старте и каждые 20 секунд.
+  useEffect(() => {
+    if (!user) return;
+    void syncOutbox();
+    const t = setInterval(() => void syncOutbox(), 20_000);
+    return () => clearInterval(t);
+  }, [user]);
 
   const switchRole = useCallback(
     async (next: Role) => {
@@ -135,6 +151,14 @@ export function useApi<T>(path: string | null, opts: { refetchOnFocus?: boolean 
       if (mode === 'initial' && cached !== undefined) {
         setData(cached);
         mode = 'silent';
+      } else if (mode === 'initial') {
+        // Сохранённые на устройстве данные показываем сразу, пока идёт запрос.
+        const disk = await readCache<T>(path);
+        if (disk && id === seq.current) {
+          setData(disk.data);
+          setLoading(false);
+          mode = 'silent';
+        }
       }
       if (mode === 'initial') setLoading(true);
       if (mode === 'refresh') setRefreshing(true);

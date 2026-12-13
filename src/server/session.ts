@@ -13,6 +13,8 @@ export interface Session {
   patientName?: string;
   doctorId?: number;
   doctorName?: string;
+  /** Руководитель / администратор клиники — доступна аналитика по всем врачам. */
+  manager?: boolean;
   exp: number;
 }
 

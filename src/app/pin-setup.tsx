@@ -8,6 +8,7 @@ import { useLock } from '@/lib/lock';
 import { Button, Icon, IconBubble, T } from '@/ui/components';
 import { PinPad } from '@/ui/pin';
 import { colors, fonts } from '@/ui/theme';
+import { tr } from '@/lib/i18n';
 
 /** Создание кода быстрого входа и подключение Face ID / отпечатка (после первого входа). */
 export default function PinSetup() {
@@ -26,7 +27,7 @@ export default function PinSetup() {
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, padding: 28, justifyContent: 'center', gap: 18 }}>
         <View style={{ alignItems: 'center', gap: 14 }}>
           <IconBubble name="face-id" size={96} bg={colors.primarySoft} color={colors.primary} />
-          <Text style={{ fontFamily: fonts.display, fontSize: 28, color: colors.ink, textAlign: 'center' }}>Вход по {lock.bioLabel}</Text>
+          <Text style={{ fontFamily: fonts.display, fontSize: 28, color: colors.ink, textAlign: 'center' }}>{tr('Вход по {0}', tr(lock.bioLabel))}</Text>
           <T style={{ textAlign: 'center' }} color={colors.muted}>
             Открывайте MyDoc взглядом или касанием — без ввода кода. Код останется запасным способом.
           </T>

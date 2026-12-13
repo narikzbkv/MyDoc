@@ -7,13 +7,14 @@ import { fmtDateShort, money } from '@/lib/format';
 import { Icon, ScrollChips, T, type IconName } from './components';
 import { categoryIcon } from './icons';
 import { colors, fonts, radius, tints } from './theme';
+import { tr } from '@/lib/i18n';
 
 export interface CatalogService {
   id: number; categoryId: number; name: string; cost: number; costFrom: boolean; durationMin: number; firstDate: string;
   description: string; promo: boolean; reason?: string;
 }
 export interface Catalog {
-  categories: { id: number; name: string; services: CatalogService[] }[];
+  categories: { id: number; name: string; services: CatalogService[]; phoneOnly?: { id: number; name: string; cost: number }[] }[];
   recommended: CatalogService[];
 }
 
@@ -50,7 +51,7 @@ export function ServiceCard({ s, branchId, icon, art = 0, width = 196 }: { s: Ca
       <Text style={st.price}>{s.costFrom ? 'от ' : ''}{money(s.cost)}</Text>
       <T variant="small" color={colors.text} numberOfLines={2} style={{ minHeight: 36 }}>{s.name}</T>
       <T variant="small" numberOfLines={1}>{s.durationMin} мин · с {fmtDateShort(s.firstDate)}</T>
-      {s.reason ? <T variant="caption" color={colors.primary} numberOfLines={1}>{s.reason.toUpperCase()}</T> : null}
+      {s.reason ? <T variant="caption" color={colors.primary} numberOfLines={1}>{tr(s.reason).toUpperCase()}</T> : null}
       <Pressable onPress={() => book(branchId, s)} style={({ pressed }) => [st.choose, pressed && { opacity: 0.8 }]}>
         <Text style={st.chooseText}>Выбрать</Text>
       </Pressable>
@@ -59,8 +60,9 @@ export function ServiceCard({ s, branchId, icon, art = 0, width = 196 }: { s: Ca
 }
 
 /** Блок категории — цветная подложка + горизонтальная лента услуг. */
-export function CategoryShelf({ title, subtitle, services, branchId, index, onAll }: {
+export function CategoryShelf({ title, subtitle, services, branchId, index, onAll, phoneOnly }: {
   title: string; subtitle?: string; services: CatalogService[]; branchId: number; index: number; onAll?: () => void;
+  phoneOnly?: { id: number; name: string; cost: number }[];
 }) {
   return (
     <View style={[st.shelf, { backgroundColor: tints[index % tints.length] }]}>
@@ -81,6 +83,14 @@ export function CategoryShelf({ title, subtitle, services, branchId, index, onAl
           <ServiceCard key={s.id} s={s} branchId={branchId} icon={categoryIcon(title === 'Рекомендуем вам' ? s.name : title)} art={index + i} />
         ))}
       </ScrollChips>
+      {phoneOnly?.length ? (
+        <View style={{ paddingHorizontal: 18, gap: 4 }}>
+          <T variant="caption">ЗАПИСЬ ЧЕРЕЗ РЕГИСТРАТУРУ</T>
+          {phoneOnly.slice(0, 4).map((p) => (
+            <T key={p.id} variant="small" numberOfLines={1}>• {p.name} — {money(p.cost)}</T>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

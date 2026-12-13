@@ -4,7 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { FloatingTabBar } from '@/ui/tabbar';
 import { colors } from '@/ui/theme';
 
-const ICONS = { index: 'calendar', templates: 'notebook', profile: 'user' } as const;
+const ICONS = { index: 'calendar', stats: 'activity', templates: 'notebook', profile: 'user' } as const;
 
 export default function DoctorTabs() {
   const { ready, user, role } = useAuth();
@@ -15,6 +15,7 @@ export default function DoctorTabs() {
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg } }}
     >
       <Tabs.Screen name="index" options={{ title: 'Расписание' }} />
+      <Tabs.Screen name="stats" options={{ title: 'Аналитика' }} />
       <Tabs.Screen name="templates" options={{ title: 'Шаблоны' }} />
       <Tabs.Screen name="profile" options={{ title: 'Профиль' }} />
     </Tabs>
