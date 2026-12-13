@@ -12,7 +12,7 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
-        value: "22.12.0"
+        value: "24.11.0"
       - key: SESSION_SECRET
         generateValue: true
       - key: PATIENT_AUTH_MODE

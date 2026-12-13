@@ -1,4 +1,4 @@
-// Production-сервер для хостинга (Render и любой Node 22.5+).
+// Production-сервер для хостинга (Render и любой Node 22.13+).
 // Сборка: npx expo export -p web → dist/client (веб-версия) и dist/server (API-роуты BFF).
 // Секреты (MYDOC_API_TOKEN, SESSION_SECRET, OPENAI_API_KEY и т. д.) задаются переменными окружения хостинга.
 const path = require('node:path');

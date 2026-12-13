@@ -10,13 +10,14 @@
 | Платформа | Ссылка |
 |---|---|
 | **Исходный код** | https://github.com/narikzbkv/MyDoc |
-| **iPhone (браузер)** | https://1i0n2fu-nkazbekovv-8081.exp.direct — открыть в Safari; «Поделиться» → «На экран „Домой“» добавит иконку |
-| **Android (Expo Go)** | `exps://1i0n2fu-nkazbekovv-8081.exp.direct` — вставить в Expo Go или отсканировать QR-код из `npm run tunnel` |
-| **Любое устройство (браузер)** | https://1i0n2fu-nkazbekovv-8081.exp.direct |
+| **iPhone, Android, компьютер (браузер)** | **https://mydoc-9vz6.onrender.com** — постоянный сервер, работает без компьютера разработчика. На iPhone: Safari → «Поделиться» → «На экран „Домой“» добавит иконку |
+| **Android (Expo Go)** | `exps://1i0n2fu-nkazbekovv-8081.exp.direct` — только пока у разработчика запущен `npm run tunnel` |
+
+> Бесплатный сервер Render засыпает после 15 минут без запросов: первое открытие после паузы занимает до минуты. База приложения (чаты, протоколы из приложения, отзывы) на бесплатном плане сбрасывается при перезапуске сервера; данные MyDoc при этом не затрагиваются.
 
 > **Почему на iPhone — браузер, а не Expo Go.** С SDK 57 Expo Go для iOS открывает проект с dev-сервера, только если Expo Go и Expo CLI на компьютере разработчика вошли в один и тот же Expo-аккаунт. Опубликованные EAS Update Expo Go открывает только участникам организации-владельца. Поэтому для любого постороннего пользователя iPhone рабочий путь — веб-версия (или TestFlight-сборка). Android Expo Go это ограничение пока не применяет.
 >
-> Во время проверки компьютер с запущенным `npm run tunnel` должен быть включён и подключён к интернету.
+> Ссылка Expo Go работает, только пока компьютер с запущенным `npm run tunnel` включён и подключён к интернету.
 
 ## Быстрый старт
 
@@ -26,8 +27,12 @@ cp .env.example .env.local      # заполнить MYDOC_API_TOKEN, SESSION_SE
 npm run tunnel                  # = expo start --tunnel ngrok; QR-код → Expo Go на iPhone / Android
 ```
 
-Требования: Node.js 22.5+ (встроенный `node:sqlite`), Expo Go последней версии (SDK 58).
+Требования: Node.js 22.13+ (встроенный `node:sqlite` без флагов), Expo Go последней версии (SDK 58).
 Сервер-шлюз (BFF) запускается той же командой — отдельный бэкенд поднимать не нужно.
+
+### Деплой (Render, бесплатно)
+
+`render.yaml` в корне — Blueprint для [Render](https://render.com): сборка `npx expo export -p web`, запуск `node server.js` (веб-версия из `dist/client` + API-роуты BFF из `dist/server` через `expo-server`). Каждый push в `main` пересобирает сервис. Секреты (`MYDOC_API_TOKEN`, `OPENAI_API_KEY`, `DOCTOR_DEMO_PASSWORD`, `DEMO_PATIENT_LOGINS`) задаются в панели Render, `SESSION_SECRET` генерируется автоматически. Локальная проверка production-сборки: `npm run build:web && npm run serve`.
 
 ### Тестовые доступы
 
