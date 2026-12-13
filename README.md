@@ -9,11 +9,14 @@
 
 | Платформа | Ссылка |
 |---|---|
-| **Android (GitHub)** | https://github.com/narikzbkv/MyDoc — исходный код; запуск на Android через Expo Go по ссылке ниже |
-| **iOS (Expo Go)** | `exps://1i0n2fu-nkazbekovv-8081.exp.direct` — открыть в Expo Go или отсканировать QR-код из `npm run tunnel` |
-| **Android (Expo Go)** | та же ссылка `exps://1i0n2fu-nkazbekovv-8081.exp.direct` в Expo Go для Android |
+| **Исходный код** | https://github.com/narikzbkv/MyDoc |
+| **iPhone (браузер)** | https://1i0n2fu-nkazbekovv-8081.exp.direct — открыть в Safari; «Поделиться» → «На экран „Домой“» добавит иконку |
+| **Android (Expo Go)** | `exps://1i0n2fu-nkazbekovv-8081.exp.direct` — вставить в Expo Go или отсканировать QR-код из `npm run tunnel` |
+| **Любое устройство (браузер)** | https://1i0n2fu-nkazbekovv-8081.exp.direct |
 
-> Во время проверки компьютер с запущенным `npm run tunnel` (публичный туннель ngrok: открывается в Expo Go без входа в Expo-аккаунт) должен быть включён и подключён к интернету.
+> **Почему на iPhone — браузер, а не Expo Go.** С SDK 57 Expo Go для iOS открывает проект с dev-сервера, только если Expo Go и Expo CLI на компьютере разработчика вошли в один и тот же Expo-аккаунт. Опубликованные EAS Update Expo Go открывает только участникам организации-владельца. Поэтому для любого постороннего пользователя iPhone рабочий путь — веб-версия (или TestFlight-сборка). Android Expo Go это ограничение пока не применяет.
+>
+> Во время проверки компьютер с запущенным `npm run tunnel` должен быть включён и подключён к интернету.
 
 ## Быстрый старт
 
