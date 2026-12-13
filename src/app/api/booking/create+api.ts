@@ -1,6 +1,7 @@
 import { kzCountryId, patientsByPhone, patientSourceId } from '@/server/directory';
 import { handler, HttpError, readJson } from '@/server/http';
 import { apiSend, invalidate } from '@/server/mydoc';
+import { notify, patientOwner } from '@/server/notify';
 import { requireSession } from '@/server/session';
 
 interface CreateResult {
@@ -49,6 +50,10 @@ export const POST = handler(async (req) => {
     invalidate('/journal');
     invalidate('/bookingavailability');
     invalidate('/bookingservices');
+    notify(patientOwner(s.phone), {
+      kind: 'booking', title: 'Вы записаны на приём', body: `${String(b.day).split('-').reverse().join('.')} в ${b.time_from}. Подтверждение придёт в WhatsApp.`,
+      link: `/appointment/${r.Data.id}`, branchId: b.branch_id,
+    });
     return r.Data;
   })();
   idem.set(key, { exp: now + 15 * 60_000, value: job });

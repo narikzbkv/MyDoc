@@ -1,10 +1,12 @@
-import { View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Text, View } from 'react-native';
 
 import { fmtDate, fmtDateShort, initials, money, weekday } from '@/lib/format';
-import type { Appointment, Clinic, Protocol } from '@/lib/types';
+import type { Appointment, Protocol } from '@/lib/types';
 
-import { Badge, Card, Chip, InfoLine, Ionicons, Row, ScrollChips, T } from './components';
-import { colors } from './theme';
+import { Badge, Card, Icon, IconBubble, InfoLine, Row, T } from './components';
+import { categoryIcon } from './icons';
+import { colors, fonts } from './theme';
 
 export function statusTone(a: Appointment): 'info' | 'success' | 'warning' | 'danger' | 'neutral' {
   if (a.cancelled) return 'danger';
@@ -14,31 +16,12 @@ export function statusTone(a: Appointment): 'info' | 'success' | 'warning' | 'da
   return 'warning';
 }
 
-export function ClinicSwitcher({ clinics, selectedId, onSelect }: { clinics: Clinic[]; selectedId?: number; onSelect: (id: number) => void }) {
-  if (!clinics.length) return null;
-  return (
-    <ScrollChips>
-      {clinics.map((c) => (
-        <Chip key={c.id} label={c.name} icon="business-outline" active={c.id === selectedId} onPress={() => onSelect(c.id)} />
-      ))}
-    </ScrollChips>
-  );
-}
-
 function DateBox({ date, muted }: { date: string; muted?: boolean }) {
   const [, , d] = date.split('-');
   return (
-    <View
-      style={{
-        width: 54,
-        paddingVertical: 8,
-        borderRadius: 12,
-        alignItems: 'center',
-        backgroundColor: muted ? '#EEF1F6' : colors.roseSoft,
-      }}
-    >
-      <T variant="h2" color={muted ? colors.muted : colors.navy}>{Number(d)}</T>
-      <T variant="small" color={muted ? colors.muted : colors.navy}>{fmtDateShort(date).split(' ')[1]}</T>
+    <View style={{ width: 58, paddingVertical: 9, borderRadius: 18, alignItems: 'center', backgroundColor: muted ? colors.bgDeep : colors.primarySoft }}>
+      <Text style={{ fontFamily: fonts.display, fontSize: 24, color: muted ? colors.muted : colors.primary, lineHeight: 28 }}>{Number(d)}</Text>
+      <T variant="caption" color={muted ? colors.muted : colors.primary}>{fmtDateShort(date).split(' ')[1]?.toUpperCase()}</T>
     </View>
   );
 }
@@ -48,7 +31,7 @@ export function AppointmentCard({ a, onPress, showPatient }: { a: Appointment; o
     <Card onPress={onPress}>
       <Row gap={12} style={{ alignItems: 'flex-start' }}>
         <DateBox date={a.date} muted={!a.upcoming} />
-        <View style={{ flex: 1, gap: 4 }}>
+        <View style={{ flex: 1, gap: 5 }}>
           <Row style={{ justifyContent: 'space-between' }}>
             <T variant="h3">
               {a.timeFrom}–{a.timeTo} · {weekday(a.date)}
@@ -57,13 +40,48 @@ export function AppointmentCard({ a, onPress, showPatient }: { a: Appointment; o
           </Row>
           <T numberOfLines={2}>{a.services.map((s) => s.name).join(', ')}</T>
           {showPatient ? (
-            <InfoLine icon="person-outline" text={a.patientName ?? `Пациент #${a.patientId}`} color={colors.text} />
+            <InfoLine icon="user" text={a.patientName ?? `Пациент #${a.patientId}`} color={colors.text} />
           ) : (
-            <InfoLine icon="medkit-outline" text={`${a.doctorName}${a.doctorPosition ? ` · ${a.doctorPosition}` : ''}`} />
+            <InfoLine icon="stethoscope" text={`${a.doctorName}${a.doctorPosition ? ` · ${a.doctorPosition}` : ''}`} />
           )}
-          <InfoLine icon="business-outline" text={`${a.branchName} · ${money(a.totalCost)}`} />
+          {!showPatient && a.patientName ? <InfoLine icon="users" text={`Пациент: ${a.patientName}`} /> : null}
+          <InfoLine icon="wallet" text={money(a.totalCost)} />
         </View>
       </Row>
+    </Card>
+  );
+}
+
+/** Крупная карточка ближайшего приёма на градиенте. */
+export function NextVisitCard({ a, onPress, hint }: { a: Appointment; onPress: () => void; hint?: string }) {
+  return (
+    <Card onPress={onPress} style={{ padding: 0, overflow: 'hidden', borderWidth: 0 }}>
+      <LinearGradient colors={['#1D4BD6', '#3D8CF0']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 18, gap: 12 }}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T variant="caption" color="rgba(255,255,255,0.75)">БЛИЖАЙШИЙ ПРИЁМ</T>
+          <View style={{ backgroundColor: 'rgba(255,255,255,0.18)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+            <T variant="caption" color="#fff">{a.statusLabel.toUpperCase()}</T>
+          </View>
+        </Row>
+        <Row gap={14}>
+          <View style={{ alignItems: 'center' }}>
+            <Text style={{ fontFamily: fonts.display, fontSize: 40, color: '#fff', lineHeight: 44 }}>{Number(a.date.split('-')[2])}</Text>
+            <T variant="caption" color="rgba(255,255,255,0.8)">{fmtDateShort(a.date).split(' ')[1]?.toUpperCase()}</T>
+          </View>
+          <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: 'rgba(255,255,255,0.25)' }} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <T variant="h3" color="#fff">{weekday(a.date)}, {a.timeFrom}</T>
+            <T color="rgba(255,255,255,0.92)" numberOfLines={2}>{a.services.map((s) => s.name).join(', ')}</T>
+            <T variant="small" color="rgba(255,255,255,0.8)">{a.doctorName}</T>
+          </View>
+        </Row>
+        {hint ? (
+          <Row gap={8} style={{ backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 14, padding: 10 }}>
+            <Icon name="list-checks" size={18} color="#fff" />
+            <T variant="small" color="#fff" style={{ flex: 1 }}>{hint}</T>
+          </Row>
+        ) : null}
+      </LinearGradient>
     </Card>
   );
 }
@@ -72,18 +90,16 @@ export function ProtocolCard({ p, onPress }: { p: Protocol; onPress?: () => void
   return (
     <Card onPress={onPress}>
       <Row gap={12} style={{ alignItems: 'flex-start' }}>
-        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="document-text-outline" size={20} color={colors.primary} />
-        </View>
+        <IconBubble name={/анализ|лаборат/i.test(p.title) ? 'test-tubes' : categoryIcon(p.title) === 'hospital' ? 'file' : categoryIcon(p.title)} size={44} bg={colors.skySoft} color="#0B7DB8" />
         <View style={{ flex: 1, gap: 4 }}>
           <T variant="h3" numberOfLines={2}>{p.title}</T>
           <T variant="small">{fmtDate(p.date)} · {p.doctorName}</T>
           <Row>
             <Badge label={p.branchName} tone="neutral" />
-            {p.source === 'app' ? <Badge label="Из приложения" tone="warning" /> : null}
+            {p.source === 'app' ? <Badge label="Из приложения" tone="sky" /> : null}
           </Row>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        <Icon name="chevron-right" size={20} color={colors.faint} />
       </Row>
     </Card>
   );
@@ -97,7 +113,7 @@ export function ProtocolView({ p }: { p: Protocol }) {
         if (gi === 0 && !filled.length) return null;
         return (
           <Card key={`${g.num}-${gi}`}>
-            <T variant="h3" color={colors.navy}>{g.name}</T>
+            <T variant="h2" color={colors.primaryDark}>{g.name}</T>
             {filled.length ? (
               filled.map((f, i) => (
                 <View key={i} style={{ gap: 2, paddingTop: 4 }}>
@@ -118,10 +134,15 @@ export function ProtocolView({ p }: { p: Protocol }) {
   );
 }
 
-export function Avatar({ name, size = 48 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 48, light }: { name: string; size?: number; light?: boolean }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center' }}>
-      <T variant="h3" color="#fff">{initials(name)}</T>
-    </View>
+    <LinearGradient
+      colors={light ? ['rgba(255,255,255,0.35)', 'rgba(255,255,255,0.15)'] : ['#2457E6', '#3FB2F0']}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={{ width: size, height: size, borderRadius: size * 0.36, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Text style={{ fontFamily: fonts.bold, color: '#fff', fontSize: size * 0.36 }}>{initials(name)}</Text>
+    </LinearGradient>
   );
 }

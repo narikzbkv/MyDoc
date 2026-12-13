@@ -2,11 +2,14 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { LinearGradient } from 'expo-linear-gradient';
+
 import { useApi, useAuth, useClinics } from '@/lib/auth';
 import { addDays, dayNum, fmtDate, todayKz, weekday } from '@/lib/format';
 import type { Appointment } from '@/lib/types';
-import { Card, Empty, ErrorState, Loading, Row, Screen, ScrollChips, Section, T } from '@/ui/components';
-import { AppointmentCard, ClinicSwitcher } from '@/ui/domain';
+import { Empty, ErrorState, Loading, Row, Screen, ScrollChips, Section, T } from '@/ui/components';
+import { AppointmentCard } from '@/ui/domain';
+import { AppHeader } from '@/ui/header';
 import { colors, radius } from '@/ui/theme';
 
 interface Schedule {
@@ -20,7 +23,7 @@ function Stat({ value, label }: { value: string | number; label: string }) {
   return (
     <View style={{ flex: 1, alignItems: 'center' }}>
       <T variant="h2" color="#fff">{value}</T>
-      <T variant="small" color="#C9D2E6">{label}</T>
+      <T variant="small" color="rgba(255,255,255,0.8)">{label}</T>
     </View>
   );
 }
@@ -35,15 +38,14 @@ export default function DoctorSchedule() {
   const isToday = date === todayKz();
 
   return (
-    <Screen edges={['top']} refreshing={q.refreshing} onRefresh={q.refresh}>
-      <View style={{ marginTop: 8 }}>
-        <T variant="small">Кабинет врача</T>
+    <Screen edges={['top']} tabs header={<AppHeader role="doctor" />} refreshing={q.refreshing} onRefresh={q.refresh}>
+      <View>
+        <T variant="small">Добрый день,</T>
         <T variant="h1">{user?.doctorName}</T>
       </View>
 
       {clinics.loading ? <Loading text="Загружаем доступные клиники…" /> : null}
       {clinics.error ? <ErrorState message={clinics.error} onRetry={clinics.reload} /> : null}
-      <ClinicSwitcher clinics={clinics.list} selectedId={clinic?.id} onSelect={clinics.select} />
 
       <ScrollChips>
         {days.map((d) => {
@@ -52,9 +54,9 @@ export default function DoctorSchedule() {
             <Pressable
               key={d}
               onPress={() => setDate(d)}
-              style={{ width: 52, paddingVertical: 9, borderRadius: radius.md, alignItems: 'center', backgroundColor: active ? colors.navy : '#fff', borderWidth: 1, borderColor: active ? colors.navy : d === todayKz() ? colors.rose : colors.border }}
+              style={{ width: 52, paddingVertical: 9, borderRadius: radius.md, alignItems: 'center', backgroundColor: active ? colors.primary : colors.card, borderWidth: 1.5, borderColor: active ? colors.primary : d === todayKz() ? colors.sky : 'transparent' }}
             >
-              <T variant="small" color={active ? '#C9D2E6' : colors.muted}>{weekday(d)}</T>
+              <T variant="small" color={active ? 'rgba(255,255,255,0.8)' : colors.muted}>{weekday(d)}</T>
               <T variant="h3" color={active ? '#fff' : colors.text}>{dayNum(d)}</T>
             </Pressable>
           );
@@ -62,21 +64,21 @@ export default function DoctorSchedule() {
       </ScrollChips>
 
       {q.data ? (
-        <Card style={{ backgroundColor: colors.navy }}>
-          <T variant="small" color="#C9D2E6">{isToday ? 'Сегодня' : fmtDate(date)} · {clinic?.name}</T>
+        <LinearGradient colors={['#1C47CF', '#2F7BEA', '#4DBDF3']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ borderRadius: 22, padding: 18 }}>
+          <T variant="small" color="rgba(255,255,255,0.85)">{isToday ? 'Сегодня' : fmtDate(date)} · {clinic?.name}</T>
           <Row style={{ marginTop: 6 }}>
             <Stat value={q.data.summary.total} label="приёмов" />
             <Stat value={q.data.summary.done} label="пришли" />
             <Stat value={`${Math.round(q.data.summary.minutes / 6) / 10} ч`} label="загрузка" />
             <Stat value={q.data.summary.cancelled} label="отмен" />
           </Row>
-        </Card>
+        </LinearGradient>
       ) : null}
 
       <Section title="Записи пациентов">
         {q.loading && !q.data ? <Loading /> : null}
         {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}
-        {q.data && !q.data.appointments.length ? <Empty icon="cafe-outline" title="Записей нет" text="На выбранный день в этой клинике приёмов нет." /> : null}
+        {q.data && !q.data.appointments.length ? <Empty icon="coffee" title="Записей нет" text="На выбранный день в этой клинике приёмов нет." /> : null}
         {q.data?.appointments.map((a) => (
           <AppointmentCard
             key={a.id}

@@ -12,7 +12,7 @@ export function RoleSwitch() {
     return (
       <Button
         title={`Перейти в ${label}`}
-        icon="swap-horizontal"
+        icon="arrow-left-right"
         variant="secondary"
         onPress={async () => {
           await switchRole(other);
@@ -25,7 +25,7 @@ export function RoleSwitch() {
     return (
       <Button
         title={`Войти также как ${other === 'doctor' ? 'врач' : 'пациент'}`}
-        icon="person-add-outline"
+        icon="user-plus"
         variant="secondary"
         onPress={() => router.push({ pathname: '/login', params: { role: other, add: '1' } })}
       />

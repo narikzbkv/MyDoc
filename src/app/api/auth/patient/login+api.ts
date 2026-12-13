@@ -11,7 +11,9 @@ export const POST = handler(async (req) => {
   if (!password) throw new HttpError(400, 'Введите пароль');
   guardAttempts(`patient:${phone}`);
 
-  const patients = await findPatients(phone);
+  const dobKey = (d: string) => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d || ''); return m ? Number(m[3] + m[2] + m[1]) : 9e7; };
+  // Владелец номера — самый старший из карточек с этим телефоном (остальные — члены семьи).
+  const patients = (await findPatients(phone)).sort((a, b) => dobKey(a.dob) - dobKey(b.dob) || a.id - b.id);
   if (!patients.length) {
     throw new HttpError(404, 'Номер не найден в MyDoc. Пароль выдаётся при первой записи в клинику.');
   }

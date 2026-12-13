@@ -62,7 +62,7 @@ export async function positionNameMap() {
 }
 
 export async function patientsByPhone(phone: string): Promise<Patient[]> {
-  const list = await getAllCursor<Patient>('/patients', { phone }, 30_000, 2);
+  const list = await getAllCursor<Patient>('/patients', { phone }, 2 * MIN, 2);
   return list.filter((p) => String(p.phone).replace(/\D/g, '') === phone);
 }
 

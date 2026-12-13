@@ -1,9 +1,7 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 
 import { almaty } from './appointments';
-import { config } from './config';
+import { all, now, one, run } from './db';
 import { branchMap, userMap } from './directory';
 import { getAllCursor } from './mydoc';
 import { phpSerialize, phpUnserialize } from './php';
@@ -154,70 +152,77 @@ export async function templates(): Promise<ProtocolTemplate[]> {
     .sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 }
 
-/* ---------- Протоколы, заполненные в приложении ---------- */
+/* ---------- Протоколы, заполненные в приложении (SQLite) ---------- */
 
-interface StoredProtocol extends Protocol {
-  /** Готовый payload в формате MyDoc для отправки, когда появится метод записи осмотра. */
-  mydocPayload: { patient_id: number; user_id: number; branch_id: number; create_date: number; details: { group_num: number; group_name: string; data: string }[] };
+type MydocPayload = {
+  patient_id: number; user_id: number; branch_id: number; create_date: number;
+  details: { group_num: number; group_name: string; data: string }[];
+};
+
+/** Готовый payload в формате MyDoc для отправки, когда появится метод записи осмотра. */
+function toPayload(p: Pick<Protocol, 'patientId' | 'doctorId' | 'branchId' | 'groups'>, ts: number): MydocPayload {
+  return {
+    patient_id: p.patientId,
+    user_id: p.doctorId,
+    branch_id: p.branchId,
+    create_date: ts,
+    details: p.groups.map((g) => ({
+      group_num: g.num,
+      group_name: g.name,
+      data: phpSerialize(
+        g.fields.map((f) => [
+          f.label,
+          f.type,
+          CHOICE_TYPES.has(f.type) ? f.options.join('|') : f.type === 'numbers' ? (f.unit ?? '') : (f.template ?? ''),
+          String(ts),
+          f.flags,
+          f.type === 'textarea' ? `<p>${f.value.replace(/\n/g, '</p>\n<p>')}</p>` : f.value,
+        ]),
+      ),
+    })),
+  };
 }
 
-const file = () => path.resolve(process.cwd(), config.dataDir, 'protocols.json');
+type NewProtocol = Omit<Protocol, 'id' | 'source' | 'syncStatus' | 'createdAt' | 'date'>;
 
-async function readStore(): Promise<StoredProtocol[]> {
-  try {
-    return JSON.parse(await fs.readFile(file(), 'utf8'));
-  } catch {
-    return [];
-  }
+export function saveLocal(p: NewProtocol): Protocol {
+  const createdAt = now();
+  const pub: Protocol = {
+    ...p,
+    id: `app-${createdAt}-${crypto.randomBytes(3).toString('hex')}`,
+    source: 'app',
+    syncStatus: 'pending_api',
+    createdAt,
+    date: almaty(createdAt).date,
+  };
+  run(
+    'INSERT INTO protocols (id, patient_id, doctor_id, branch_id, record_id, created_at, updated_at, data, mydoc_payload) VALUES (?,?,?,?,?,?,?,?,?)',
+    pub.id, p.patientId, p.doctorId, p.branchId, p.recordId ?? null, createdAt, createdAt, JSON.stringify(pub), JSON.stringify(toPayload(p, createdAt)),
+  );
+  return pub;
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
+/** Редактирование протокола из приложения — только автором-врачом. */
+export function updateLocal(id: string, doctorId: number, patch: Pick<Protocol, 'groups' | 'title'>): Protocol | null {
+  const row = one<{ data: string; doctor_id: number }>('SELECT data, doctor_id FROM protocols WHERE id = ?', id);
+  if (!row || row.doctor_id !== doctorId) return null;
+  const prev = JSON.parse(row.data) as Protocol;
+  const ts = now();
+  const next: Protocol & { updatedAt: number } = { ...prev, ...patch, updatedAt: ts };
+  run('UPDATE protocols SET data = ?, mydoc_payload = ?, updated_at = ? WHERE id = ?', JSON.stringify(next), JSON.stringify(toPayload(next, prev.createdAt)), ts, id);
+  return next;
+}
 
-export function saveLocal(p: Omit<Protocol, 'id' | 'source' | 'syncStatus' | 'createdAt' | 'date'>): Promise<Protocol> {
-  const job = writeChain.then(async () => {
-    const createdAt = Math.floor(Date.now() / 1000);
-    const stored: StoredProtocol = {
-      ...p,
-      id: `app-${createdAt}-${crypto.randomBytes(3).toString('hex')}`,
-      source: 'app',
-      syncStatus: 'pending_api',
-      createdAt,
-      date: almaty(createdAt).date,
-      mydocPayload: {
-        patient_id: p.patientId,
-        user_id: p.doctorId,
-        branch_id: p.branchId,
-        create_date: createdAt,
-        details: p.groups.map((g) => ({
-          group_num: g.num,
-          group_name: g.name,
-          data: phpSerialize(
-            g.fields.map((f) => [
-              f.label,
-              f.type,
-              CHOICE_TYPES.has(f.type) ? f.options.join('|') : f.type === 'numbers' ? (f.unit ?? '') : (f.template ?? ''),
-              String(createdAt),
-              f.flags,
-              f.type === 'textarea' ? `<p>${f.value.replace(/\n/g, '</p>\n<p>')}</p>` : f.value,
-            ]),
-          ),
-        })),
-      },
-    };
-    const all = await readStore();
-    all.push(stored);
-    await fs.mkdir(path.dirname(file()), { recursive: true });
-    await fs.writeFile(file(), JSON.stringify(all, null, 2), 'utf8');
-    const { mydocPayload: _omit, ...pub } = stored;
-    return pub;
-  });
-  writeChain = job.catch(() => undefined);
-  return job;
+export function localProtocolById(id: string): Protocol | null {
+  const row = one<{ data: string }>('SELECT data FROM protocols WHERE id = ?', id);
+  return row ? (JSON.parse(row.data) as Protocol) : null;
 }
 
 export async function localProtocols(filter: { patientIds: number[]; branchIds?: number[] }): Promise<Protocol[]> {
-  const all = await readStore();
-  return all
-    .filter((p) => filter.patientIds.includes(p.patientId) && (!filter.branchIds || filter.branchIds.includes(p.branchId)))
-    .map(({ mydocPayload: _omit, ...pub }) => pub);
+  if (!filter.patientIds.length) return [];
+  const rows = all<{ data: string; branch_id: number }>(
+    `SELECT data, branch_id FROM protocols WHERE patient_id IN (${filter.patientIds.map(() => '?').join(',')}) ORDER BY created_at DESC`,
+    ...filter.patientIds,
+  );
+  return rows.filter((r) => !filter.branchIds || filter.branchIds.includes(r.branch_id)).map((r) => JSON.parse(r.data) as Protocol);
 }

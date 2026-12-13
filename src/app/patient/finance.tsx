@@ -1,15 +1,17 @@
-import { View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Text, View } from 'react-native';
 
 import { useApi, useClinics } from '@/lib/auth';
 import { fmtDate, money } from '@/lib/format';
 import type { FinanceBranch } from '@/lib/types';
-import { Badge, Card, Empty, ErrorState, Ionicons, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
-import { ClinicSwitcher } from '@/ui/domain';
-import { colors } from '@/ui/theme';
+import { Badge, Card, Empty, ErrorState, Icon, IconBubble, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
+import { AppHeader } from '@/ui/header';
+import { colors, fonts, radius } from '@/ui/theme';
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value, tone, icon }: { label: string; value: string; tone?: string; icon: 'gift' | 'undo' }) {
   return (
-    <Card style={{ flex: 1, gap: 4 }}>
+    <Card style={{ flex: 1, gap: 6 }}>
+      <IconBubble name={icon} size={34} bg={colors.skySoft} color="#0B7DB8" />
       <T variant="small">{label}</T>
       <T variant="h3" color={tone}>{value}</T>
     </Card>
@@ -23,35 +25,46 @@ export default function Finance() {
   const f = q.data?.find((b) => b.branchId === clinic?.id);
 
   return (
-    <Screen refreshing={q.refreshing} onRefresh={q.refresh}>
-      <ClinicSwitcher clinics={clinics.list} selectedId={clinic?.id} onSelect={clinics.select} />
-      <Notice text="Платежи и бонусы учитываются отдельно по каждой клинике." />
-      {q.loading ? <Loading /> : null}
+    <Screen edges={['top']} tabs header={<AppHeader role="patient" title="ФИНАНСЫ" />} refreshing={q.refreshing} onRefresh={q.refresh}>
+      {q.loading && !q.data ? <Loading text="Считаем оплаты…" /> : null}
       {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}
-      {q.data && !f ? <Empty icon="wallet-outline" title="Платежей нет" text={clinic ? `Клиника: ${clinic.name}` : undefined} /> : null}
+      {q.data && !f ? <Empty icon="wallet" title="Платежей нет" text={clinic ? `Филиал: ${clinic.name}` : undefined} /> : null}
       {f ? (
         <>
+          <View style={{ borderRadius: radius.xl, overflow: 'hidden' }}>
+            <LinearGradient colors={['#163C9E', '#2F7BEA', '#4DBDF3']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 20, gap: 14 }}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <T variant="caption" color="rgba(255,255,255,0.75)">ОПЛАЧЕНО В КЛИНИКЕ</T>
+                <Icon name="card" size={22} color="rgba(255,255,255,0.85)" />
+              </Row>
+              <Text style={{ fontFamily: fonts.display, fontSize: 36, color: '#fff' }}>{money(f.paidTotal)}</Text>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <T variant="small" color="rgba(255,255,255,0.85)">{clinic?.name}</T>
+                <View style={{ backgroundColor: f.due ? 'rgba(255,241,217,0.95)' : 'rgba(255,255,255,0.2)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 }}>
+                  <T variant="label" color={f.due ? colors.warning : '#fff'}>{f.due ? `К оплате ${money(f.due)}` : 'Долгов нет'}</T>
+                </View>
+              </Row>
+            </LinearGradient>
+          </View>
           <Row gap={10}>
-            <Stat label="Оплачено" value={money(f.paidTotal)} />
-            <Stat label="К оплате" value={money(f.due)} tone={f.due ? colors.warning : undefined} />
+            <Stat icon="gift" label="Оплачено бонусами" value={money(f.bonusPaid)} />
+            <Stat icon="undo" label="Возвраты" value={money(f.refunds)} />
           </Row>
-          <Row gap={10}>
-            <Stat label="Оплачено бонусами" value={money(f.bonusPaid)} />
-            <Stat label="Возвраты" value={money(f.refunds)} />
-          </Row>
+          <Notice text="Платежи и бонусы учитываются отдельно по каждой клинике и не смешиваются." />
           {f.due > 0 ? (
-            <Notice
-              tone="warning"
-              icon="card-outline"
-              text="Онлайн-оплата через Kaspi / WebKassa подключится после того, как MyDoc откроет API-сценарий оплаты. Сейчас предоплату можно внести в клинике."
-            />
+            <Notice tone="warning" icon="card" text="Онлайн-оплата через Kaspi / WebKassa подключится, когда MyDoc откроет API-сценарий оплаты. Сейчас оплатить можно в клинике." />
           ) : null}
           <Section title="История оплат">
             {f.payments.map((p) => (
               <Card key={p.id} style={{ paddingVertical: 12 }}>
                 <Row style={{ justifyContent: 'space-between' }}>
-                  <Row gap={10} style={{ flex: 1 }}>
-                    <Ionicons name={p.type === 'refund' ? 'arrow-undo-outline' : 'checkmark-circle-outline'} size={22} color={p.cancelled ? colors.muted : colors.success} />
+                  <Row gap={12} style={{ flex: 1 }}>
+                    <IconBubble
+                      name={p.type === 'refund' ? 'undo' : 'circle-check'}
+                      size={40}
+                      bg={p.cancelled ? colors.bgDeep : p.type === 'refund' ? colors.warningSoft : colors.successSoft}
+                      color={p.cancelled ? colors.muted : p.type === 'refund' ? colors.warning : colors.success}
+                    />
                     <View style={{ flex: 1 }}>
                       <T variant="h3">{p.method}</T>
                       <T variant="small">{fmtDate(p.date)} · запись №{p.recordId}</T>

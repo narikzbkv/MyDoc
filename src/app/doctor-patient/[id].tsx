@@ -1,13 +1,14 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
+import { api } from '@/lib/api';
 import { useApi } from '@/lib/auth';
 import { fmtPhone } from '@/lib/format';
 import type { Appointment, Protocol } from '@/lib/types';
-import { Button, Card, Empty, ErrorState, InfoLine, Loading, Row, Screen, Section, T } from '@/ui/components';
+import { Button, Card, Empty, ErrorState, InfoLine, Loading, Notice, Row, Screen, Section, Segmented, T } from '@/ui/components';
 import { AppointmentCard, Avatar, ProtocolCard } from '@/ui/domain';
-import { colors, radius } from '@/ui/theme';
+import { colors } from '@/ui/theme';
 
 interface CardData {
   patient: { id: number; fio: string; dob: string; age: number | null; sex: string; phone: string; iin: string; address: string; note: string };
@@ -20,6 +21,24 @@ export default function DoctorPatient() {
   const q = useApi<CardData>(`/doctor/patients/${id}`, { refetchOnFocus: true });
   const [tab, setTab] = useState<'history' | 'protocols'>('protocols');
   const d = q.data;
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatErr, setChatErr] = useState<string | null>(null);
+  const openChat = async () => {
+    if (!d) return;
+    setChatBusy(true);
+    setChatErr(null);
+    try {
+      const r = await api<{ id: number }>('/chats/open', {
+        method: 'POST',
+        body: { patient_id: d.patient.id, branch_id: Number(branchId) || d.history[0]?.branchId },
+      });
+      router.push({ pathname: '/chat/[id]', params: { id: String(r.id), title: d.patient.fio } });
+    } catch (e) {
+      setChatErr((e as Error).message);
+    } finally {
+      setChatBusy(false);
+    }
+  };
 
   return (
     <>
@@ -40,15 +59,15 @@ export default function DoctorPatient() {
                   </T>
                 </View>
               </Row>
-              <InfoLine icon="id-card-outline" text={`ИИН: ${d.patient.iin || '—'}`} color={colors.text} />
-              <InfoLine icon="call-outline" text={fmtPhone(d.patient.phone)} color={colors.text} />
-              {d.patient.address ? <InfoLine icon="location-outline" text={d.patient.address} /> : null}
-              {d.patient.note ? <InfoLine icon="alert-circle-outline" text={d.patient.note} color={colors.warning} /> : null}
+              <InfoLine icon="shield" text={`ИИН: ${d.patient.iin || '—'}`} color={colors.text} />
+              <InfoLine icon="phone" text={fmtPhone(d.patient.phone)} color={colors.text} />
+              {d.patient.address ? <InfoLine icon="pin" text={d.patient.address} /> : null}
+              {d.patient.note ? <InfoLine icon="alert" text={d.patient.note} color={colors.warning} /> : null}
             </Card>
 
             <Button
               title="Заполнить протокол"
-              icon="create-outline"
+              icon="notebook"
               onPress={() =>
                 router.push({
                   pathname: '/protocol-new',
@@ -57,15 +76,17 @@ export default function DoctorPatient() {
               }
             />
 
-            <View style={{ flexDirection: 'row', backgroundColor: '#E6EAF2', borderRadius: radius.md, padding: 4 }}>
-              {(['protocols', 'history'] as const).map((t) => (
-                <Pressable key={t} onPress={() => setTab(t)} style={{ flex: 1, paddingVertical: 10, borderRadius: radius.sm, alignItems: 'center', backgroundColor: tab === t ? '#fff' : 'transparent' }}>
-                  <T variant="h3" color={tab === t ? colors.navy : colors.muted}>
-                    {t === 'protocols' ? `Протоколы (${d.protocols.length})` : `Обращения (${d.history.length})`}
-                  </T>
-                </Pressable>
-              ))}
-            </View>
+            <Button title="Написать пациенту" icon="chat" variant="secondary" loading={chatBusy} onPress={openChat} />
+            {chatErr ? <Notice tone="warning" icon="alert" text={chatErr} /> : null}
+
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                { key: 'protocols', label: `Протоколы (${d.protocols.length})` },
+                { key: 'history', label: `Обращения (${d.history.length})` },
+              ]}
+            />
 
             {tab === 'protocols' ? (
               <Section title="Заключения и протоколы">

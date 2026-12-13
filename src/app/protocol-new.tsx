@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
@@ -35,7 +35,7 @@ function FieldEditor({ f, value, onChange }: { f: ProtocolField; value: string; 
         {f.label ? <T variant="label">{f.label}</T> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {f.options.map((o) => (
-            <Chip key={o} label={o} icon={selected.includes(o.trim()) ? 'checkbox' : 'square-outline'} active={selected.includes(o.trim())} onPress={() => toggle(o)} />
+            <Chip key={o} label={o} icon={selected.includes(o.trim()) ? 'circle-check' : undefined} active={selected.includes(o.trim())} onPress={() => toggle(o)} />
           ))}
         </View>
       </View>
@@ -57,8 +57,10 @@ function FieldEditor({ f, value, onChange }: { f: ProtocolField; value: string; 
 }
 
 export default function ProtocolNew() {
-  const p = useLocalSearchParams<{ patientId: string; patientName?: string; branchId: string; recordId?: string }>();
-  const tq = useApi<ProtocolTemplate[]>('/doctor/templates');
+  const p = useLocalSearchParams<{ patientId: string; patientName?: string; branchId: string; recordId?: string; editId?: string }>();
+  const editing = Boolean(p.editId);
+  const tq = useApi<ProtocolTemplate[]>(editing ? null : '/doctor/templates');
+  const eq = useApi<Protocol>(editing ? `/protocols/${p.editId}?as=doctor` : null);
   const [tpl, setTpl] = useState<ProtocolTemplate | null>(null);
   const [values, setValues] = useState<string[][]>([]);
   const [busy, setBusy] = useState(false);
@@ -68,6 +70,14 @@ export default function ProtocolNew() {
     setTpl(t);
     setValues(t.groups.map((g) => g.fields.map((f) => f.value ?? '')));
   };
+  // Редактирование: структура и значения — из сохранённого протокола.
+  useEffect(() => {
+    if (!eq.data || tpl) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- инициализация формы данными протокола
+    setTpl({ id: eq.data.id, title: eq.data.title, groups: eq.data.groups, usage: 0 });
+    setValues(eq.data.groups.map((g) => g.fields.map((f) => f.value ?? '')));
+  }, [eq.data, tpl]);
+
   const setValue = (gi: number, fi: number, v: string) =>
     setValues((prev) => prev.map((row, i) => (i === gi ? row.map((x, j) => (j === fi ? v : x)) : row)));
 
@@ -76,7 +86,9 @@ export default function ProtocolNew() {
     setBusy(true);
     setError(null);
     try {
-      const saved = await api<Protocol>('/doctor/protocols', {
+      const saved = editing
+        ? await api<Protocol>(`/protocols/${p.editId}`, { method: 'PATCH', body: { values } })
+        : await api<Protocol>('/doctor/protocols', {
         method: 'POST',
         body: {
           patient_id: Number(p.patientId),
@@ -86,7 +98,8 @@ export default function ProtocolNew() {
           values,
         },
       });
-      router.replace({ pathname: '/protocol/[id]', params: { id: saved.id, patientId: p.patientId } });
+      if (editing) router.back();
+      else router.replace({ pathname: '/protocol/[id]', params: { id: saved.id, patientId: p.patientId } });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -96,11 +109,12 @@ export default function ProtocolNew() {
 
   return (
     <>
-      <Stack.Screen options={{ title: tpl ? 'Заполнение протокола' : 'Выбор шаблона' }} />
+      <Stack.Screen options={{ title: editing ? 'Редактирование' : tpl ? 'Заполнение протокола' : 'Выбор шаблона' }} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
         <Screen>
           {p.patientName ? <T variant="small">Пациент: {p.patientName}</T> : null}
-          {!tpl ? (
+          {editing && !tpl ? (eq.error ? <ErrorState message={eq.error} onRetry={eq.reload} /> : <Loading text="Открываем протокол…" />) : null}
+          {!tpl && !editing ? (
             <>
               {tq.loading && !tq.data ? <Loading text="Загружаем шаблоны MyDoc…" /> : null}
               {tq.error ? <ErrorState message={tq.error} onRetry={tq.reload} /> : null}
@@ -113,13 +127,15 @@ export default function ProtocolNew() {
                 </Card>
               ))}
             </>
-          ) : (
+          ) : tpl ? (
             <>
-              <Card style={{ backgroundColor: colors.navy }}>
-                <T variant="h3" color="#fff">{tpl.title}</T>
-                <Pressable onPress={() => setTpl(null)} hitSlop={8}>
-                  <T variant="small" color={colors.rose}>Сменить шаблон</T>
-                </Pressable>
+              <Card tone={colors.primary}>
+                <T variant="h2" color="#fff">{tpl.title}</T>
+                {!editing ? (
+                  <Pressable onPress={() => setTpl(null)} hitSlop={8}>
+                    <T variant="label" color={colors.skySoft}>Сменить шаблон</T>
+                  </Pressable>
+                ) : null}
               </Card>
               {tpl.groups.map((g, gi) =>
                 g.fields.length ? (
@@ -133,10 +149,10 @@ export default function ProtocolNew() {
                 ) : null,
               )}
               <Notice tone="warning" text="Метода записи осмотра в API MyDoc пока нет: протокол сохранится в приложении в формате MyDoc и будет виден вам и пациенту." />
-              {error ? <Notice tone="warning" icon="alert-circle-outline" text={error} /> : null}
-              <Button title="Сохранить протокол" icon="save-outline" loading={busy} onPress={save} />
+              {error ? <Notice tone="warning" icon="alert" text={error} /> : null}
+              <Button title={editing ? 'Сохранить изменения' : 'Сохранить протокол'} icon="check" loading={busy} onPress={save} />
             </>
-          )}
+          ) : null}
         </Screen>
       </KeyboardAvoidingView>
     </>

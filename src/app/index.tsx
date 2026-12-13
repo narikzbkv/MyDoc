@@ -1,18 +1,14 @@
 import { Redirect } from 'expo-router';
-import { ActivityIndicator, View } from 'react-native';
 
 import { useAuth } from '@/lib/auth';
-import { colors } from '@/ui/theme';
+import { useLock } from '@/lib/lock';
+import { BootScreen } from '@/ui/components';
 
 export default function Index() {
   const { ready, user, role } = useAuth();
-  if (!ready) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
-        <ActivityIndicator color={colors.navy} />
-      </View>
-    );
-  }
+  const lock = useLock();
+  if (!ready || !lock.ready) return <BootScreen />;
   if (!user || !role) return <Redirect href="/login" />;
+  if (!lock.hasPin) return <Redirect href="/pin-setup" />;
   return <Redirect href={role === 'doctor' ? '/doctor' : '/patient'} />;
 }

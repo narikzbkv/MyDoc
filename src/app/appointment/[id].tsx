@@ -58,9 +58,9 @@ export default function AppointmentScreen() {
           {a.upcoming ? <T variant="small">{relative(a.start)}</T> : null}
         </Row>
         <T variant="h2">{fmtDate(a.date)}</T>
-        <T variant="h3" color={colors.navy}>{a.timeFrom}–{a.timeTo} · {a.durationMin} мин</T>
-        <InfoLine icon="person-outline" text={`${a.doctorName}${a.doctorPosition ? `, ${a.doctorPosition}` : ''}`} color={colors.text} />
-        <InfoLine icon="business-outline" text={a.branchName} color={colors.text} />
+        <T variant="h3" color={colors.primaryDark}>{a.timeFrom}–{a.timeTo} · {a.durationMin} мин</T>
+        <InfoLine icon="user" text={`${a.doctorName}${a.doctorPosition ? `, ${a.doctorPosition}` : ''}`} color={colors.text} />
+        <InfoLine icon="hospital" text={a.branchName} color={colors.text} />
       </Card>
 
       <Section title="Услуги">
@@ -71,10 +71,10 @@ export default function AppointmentScreen() {
               <T variant="h3">{money(s.cost)}</T>
             </Row>
           ))}
-          <View style={{ height: 1, backgroundColor: colors.border }} />
+          <View style={{ height: 1, backgroundColor: colors.line }} />
           <Row style={{ justifyContent: 'space-between' }}>
             <T variant="h3">Итого</T>
-            <T variant="h3" color={colors.navy}>{money(a.totalCost)}</T>
+            <T variant="h3" color={colors.primaryDark}>{money(a.totalCost)}</T>
           </Row>
         </Card>
       </Section>
@@ -85,7 +85,7 @@ export default function AppointmentScreen() {
             <Card key={m.title}>
               <T variant="h3">{m.title}</T>
               {m.items.map((i) => (
-                <InfoLine key={i} icon="checkmark-circle-outline" text={i} color={colors.text} />
+                <InfoLine key={i} icon="circle-check" text={i} color={colors.text} />
               ))}
             </Card>
           ))}
@@ -100,13 +100,13 @@ export default function AppointmentScreen() {
         </Section>
       ) : null}
 
-      {error ? <Notice tone="warning" icon="alert-circle-outline" text={error} /> : null}
+      {error ? <Notice tone="warning" icon="alert" text={error} /> : null}
 
       {a.upcoming ? (
         <View style={{ gap: 10 }}>
           <Button
             title="Перенести"
-            icon="swap-horizontal"
+            icon="repeat"
             variant="secondary"
             onPress={() =>
               router.push({
@@ -118,7 +118,8 @@ export default function AppointmentScreen() {
               })
             }
           />
-          <Button title="Отменить запись" icon="close-circle-outline" variant="danger" loading={busy} onPress={cancel} />
+          <Button title="Написать врачу" icon="chat" variant="secondary" onPress={() => router.push('/chats')} />
+          <Button title="Отменить запись" icon="calendar-x" variant="danger" loading={busy} onPress={cancel} />
         </View>
       ) : mainService ? (
         <Button

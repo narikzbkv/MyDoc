@@ -1,12 +1,14 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { useApi, useClinics } from '@/lib/auth';
 import type { Appointment } from '@/lib/types';
-import { Button, Empty, ErrorState, Loading, Screen, T } from '@/ui/components';
-import { AppointmentCard, ClinicSwitcher } from '@/ui/domain';
-import { colors, radius } from '@/ui/theme';
+import { Empty, ErrorState, Icon, Loading, Row, Screen, Segmented, T } from '@/ui/components';
+import { AppointmentCard } from '@/ui/domain';
+import { AppHeader } from '@/ui/header';
+import { radius } from '@/ui/theme';
 
 export default function Appointments() {
   const clinics = useClinics('patient');
@@ -14,32 +16,45 @@ export default function Appointments() {
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const clinic = clinics.selected;
   const list = (q.data?.[tab] ?? []).filter((a) => a.branchId === clinic?.id);
+  const book = () => clinic && router.push({ pathname: '/book', params: { branchId: String(clinic.id) } });
 
   return (
-    <Screen refreshing={q.refreshing} onRefresh={q.refresh}>
-      <ClinicSwitcher clinics={clinics.list} selectedId={clinic?.id} onSelect={clinics.select} />
-      <View style={{ flexDirection: 'row', backgroundColor: '#E6EAF2', borderRadius: radius.md, padding: 4 }}>
-        {(['upcoming', 'past'] as const).map((t) => (
-          <Pressable key={t} onPress={() => setTab(t)} style={{ flex: 1, paddingVertical: 10, borderRadius: radius.sm, alignItems: 'center', backgroundColor: tab === t ? '#fff' : 'transparent' }}>
-            <T variant="h3" color={tab === t ? colors.navy : colors.muted}>{t === 'upcoming' ? 'Предстоящие' : 'История'}</T>
-          </Pressable>
-        ))}
-      </View>
-      {q.loading ? <Loading /> : null}
+    <Screen edges={['top']} tabs header={<AppHeader role="patient" title="МОИ ЗАПИСИ" />} refreshing={q.refreshing} onRefresh={q.refresh}>
+      <Pressable onPress={book} style={({ pressed }) => [{ borderRadius: radius.xl, overflow: 'hidden' }, pressed && { opacity: 0.9 }]}>
+        <LinearGradient colors={['#2457E6', '#3FA7F0']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 18 }}>
+          <Row gap={14}>
+            <View style={{ width: 56, height: 56, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="calendar-plus" size={28} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T variant="h2" color="#fff">Записаться на приём</T>
+              <T variant="small" color="rgba(255,255,255,0.85)">Услуга → врач → удобное время</T>
+            </View>
+            <Icon name="chevron-right" size={22} color="#fff" />
+          </Row>
+        </LinearGradient>
+      </Pressable>
+
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'upcoming', label: `Предстоящие${q.data ? ` · ${q.data.upcoming.filter((a) => a.branchId === clinic?.id).length}` : ''}` },
+          { key: 'past', label: 'История' },
+        ]}
+      />
+      {q.loading && !q.data ? <Loading text="Загружаем записи…" /> : null}
       {q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : null}
       {q.data && !list.length ? (
         <Empty
-          icon="calendar-clear-outline"
+          icon={tab === 'upcoming' ? 'calendar' : 'clock'}
           title={tab === 'upcoming' ? 'Нет предстоящих записей' : 'История посещений пуста'}
-          text={clinic ? `Клиника: ${clinic.name}` : undefined}
+          text={clinic ? `Филиал: ${clinic.name}` : undefined}
         />
       ) : null}
       {list.map((a) => (
         <AppointmentCard key={a.id} a={a} onPress={() => router.push(`/appointment/${a.id}`)} />
       ))}
-      {clinic ? (
-        <Button title="Новая запись" icon="add" onPress={() => router.push({ pathname: '/book', params: { branchId: String(clinic.id) } })} />
-      ) : null}
     </Screen>
   );
 }

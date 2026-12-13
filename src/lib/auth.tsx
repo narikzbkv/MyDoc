@@ -34,6 +34,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOther(null);
     setClinicId({ patient: null, doctor: null });
     await storage.remove('session');
+    await storage.remove('clinic');
+    memo.clear();
   }, []);
 
   useEffect(() => {
@@ -42,6 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     (async () => {
       try {
+        const savedClinic = await storage.get('clinic');
+        if (savedClinic) setClinicId((c) => ({ ...c, ...(JSON.parse(savedClinic) as Record<Role, number | null>) }));
         const raw = await storage.get('session');
         if (raw) {
           const saved = JSON.parse(raw) as { token: string; role: Role };
@@ -77,7 +81,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user],
   );
 
-  const selectClinic = useCallback((r: Role, id: number) => setClinicId((c) => ({ ...c, [r]: id })), []);
+  /** Единый выбор филиала для всего приложения (запоминается между запусками). */
+  const selectClinic = useCallback((r: Role, id: number) => {
+    setClinicId((c) => {
+      const next = { ...c, [r]: id };
+      void storage.set('clinic', JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const value = useMemo(
     () => ({ ready, user, role, clinicId, otherRoleAvailable, applyLogin, switchRole, selectClinic, logout }),
@@ -97,16 +108,22 @@ export function useClinics(r: Role) {
   const { clinicId, selectClinic } = useAuth();
   const q = useApi<Clinic[]>(`/clinics?role=${r}`);
   const list = q.data ?? [];
-  const selected = list.find((c) => c.id === clinicId[r]) ?? list[0] ?? null;
+  const selected = list.find((c) => c.id === clinicId[r]) ?? list.find((c) => c.hasRecords) ?? list[0] ?? null;
   return { ...q, list, selected, select: (id: number) => selectClinic(r, id) };
 }
 
 /* ---------- простой хук загрузки данных ---------- */
 
+/** Кэш последних ответов в памяти: при переходе между экранами данные показываются сразу, а обновляются тихо. */
+const memo = new Map<string, unknown>();
+export function clearApiCache() {
+  memo.clear();
+}
+
 export function useApi<T>(path: string | null, opts: { refetchOnFocus?: boolean } = {}) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => (path ? ((memo.get(path) as T) ?? null) : null));
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(path));
+  const [loading, setLoading] = useState<boolean>(Boolean(path) && !(path && memo.has(path)));
   const [refreshing, setRefreshing] = useState(false);
   const seq = useRef(0);
 
@@ -114,10 +131,16 @@ export function useApi<T>(path: string | null, opts: { refetchOnFocus?: boolean 
     async (mode: 'initial' | 'refresh' | 'silent' = 'initial') => {
       if (!path) return;
       const id = ++seq.current;
+      const cached = memo.get(path) as T | undefined;
+      if (mode === 'initial' && cached !== undefined) {
+        setData(cached);
+        mode = 'silent';
+      }
       if (mode === 'initial') setLoading(true);
       if (mode === 'refresh') setRefreshing(true);
       try {
         const d = await api<T>(path);
+        memo.set(path, d);
         if (id === seq.current) {
           setData(d);
           setError(null);

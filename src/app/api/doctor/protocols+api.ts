@@ -1,8 +1,9 @@
 import { doctorAccess } from '@/server/access';
-import { branchMap } from '@/server/directory';
+import { branchMap, patientById } from '@/server/directory';
 import { handler, HttpError, readJson } from '@/server/http';
+import { notify, patientOwner } from '@/server/notify';
 import { saveLocal, templates } from '@/server/protocols';
-import { requireSession } from '@/server/session';
+import { normalizePhone, requireSession } from '@/server/session';
 
 /**
  * Сохранение заполненного протокола. В API MyDoc метод записи осмотра отсутствует (POST → 501),
@@ -34,7 +35,7 @@ export const POST = handler(async (req) => {
   if (!filled) throw new HttpError(400, 'Заполните хотя бы одно поле протокола');
 
   const bmap = await branchMap();
-  return saveLocal({
+  const saved = saveLocal({
     title: tpl.title,
     patientId: b.patient_id,
     doctorId: s.doctorId!,
@@ -44,4 +45,11 @@ export const POST = handler(async (req) => {
     recordId: b.record_id,
     groups,
   });
+  const patient = await patientById(b.patient_id);
+  if (patient?.phone) {
+    notify(patientOwner(normalizePhone(patient.phone)), {
+      kind: 'protocol', title: 'Новое заключение врача', body: `${tpl.title} · ${s.doctorName ?? ''}`, link: `/protocol/${saved.id}`, branchId: b.branch_id,
+    });
+  }
+  return saved;
 });

@@ -1,33 +1,24 @@
 import { Redirect, Tabs } from 'expo-router';
 
 import { useAuth } from '@/lib/auth';
-import { Ionicons, type IconName } from '@/ui/components';
+import { FloatingTabBar } from '@/ui/tabbar';
 import { colors } from '@/ui/theme';
 
-const icon = (name: IconName) =>
-  function TabIcon({ color, size }: { color?: unknown; size: number }) {
-    return <Ionicons name={name} color={color as string} size={size} />;
-  };
+const ICONS = { index: 'home', appointments: 'calendar', records: 'folder-heart', finance: 'wallet', profile: 'user' } as const;
 
 export default function PatientTabs() {
   const { ready, user, role } = useAuth();
   if (ready && (!user || role !== 'patient')) return <Redirect href="/" />;
   return (
     <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.bg },
-        headerShadowVisible: false,
-        headerTitleStyle: { fontWeight: '700', color: colors.navy },
-        tabBarActiveTintColor: colors.navy,
-        tabBarInactiveTintColor: '#9AA3B8',
-        sceneStyle: { backgroundColor: colors.bg },
-      }}
+      tabBar={(p) => <FloatingTabBar {...p} icons={ICONS} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.bg } }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Главная', headerShown: false, tabBarIcon: icon('home-outline') }} />
-      <Tabs.Screen name="appointments" options={{ title: 'Записи', tabBarIcon: icon('calendar-outline') }} />
-      <Tabs.Screen name="records" options={{ title: 'Медкарта', tabBarIcon: icon('document-text-outline') }} />
-      <Tabs.Screen name="finance" options={{ title: 'Финансы', tabBarIcon: icon('wallet-outline') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Профиль', tabBarIcon: icon('person-circle-outline') }} />
+      <Tabs.Screen name="index" options={{ title: 'Главная' }} />
+      <Tabs.Screen name="appointments" options={{ title: 'Записи' }} />
+      <Tabs.Screen name="records" options={{ title: 'Медкарта' }} />
+      <Tabs.Screen name="finance" options={{ title: 'Финансы' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Профиль' }} />
     </Tabs>
   );
 }

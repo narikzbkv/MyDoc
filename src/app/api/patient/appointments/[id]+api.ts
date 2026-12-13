@@ -1,6 +1,7 @@
 import { journalOfPatients } from '@/server/appointments';
 import { handler, HttpError, intParam, readJson } from '@/server/http';
 import { apiSend, invalidate } from '@/server/mydoc';
+import { notify, patientOwner } from '@/server/notify';
 import { requireSession, type Session } from '@/server/session';
 
 async function ownRow(s: Session, id: number) {
@@ -22,6 +23,7 @@ export const DELETE = handler(async (req, params) => {
   if (!r.IsSuccess) throw new HttpError(409, r.Error || 'Не удалось отменить запись');
   invalidate('/journal');
   invalidate('/bookingavailability');
+  notify(patientOwner(s.phone), { kind: 'cancel', title: 'Запись отменена', body: `Запись №${id} отменена. Слот освобождён.`, branchId: row.branch_id });
   return r.Data;
 });
 
@@ -42,5 +44,8 @@ export const PATCH = handler(async (req, params) => {
   if (!r.IsSuccess) throw new HttpError(409, r.Error || 'Не удалось перенести запись');
   invalidate('/journal');
   invalidate('/bookingavailability');
+  notify(patientOwner(s.phone), {
+    kind: 'booking', title: 'Запись перенесена', body: `Новое время: ${b.day.split('-').reverse().join('.')} в ${b.time_from}`, link: `/appointment/${id}`, branchId: row.branch_id,
+  });
   return r.Data;
 });
