@@ -9,7 +9,7 @@
 
 | Платформа | Ссылка |
 |---|---|
-| **Android (GitHub)** | _ссылка на этот репозиторий_. Запуск через Expo Go (Android) по ссылке ниже |
+| **Android (GitHub)** | https://github.com/narikzbkv/MyDoc. Запуск через Expo Go (Android) по ссылке ниже |
 | **iOS (Expo Go)** | `exps://c-nkazbekovv-5k3n1q-mxm35r02or021pmb.on.expo.app` — открыть в Expo Go (или QR-код из `npx expo start --tunnel`) |
 | **Android (Expo Go)** | та же ссылка `exps://c-nkazbekovv-5k3n1q-mxm35r02or021pmb.on.expo.app` в Expo Go для Android |
 
