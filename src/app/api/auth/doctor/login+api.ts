@@ -15,11 +15,12 @@ export const POST = handler(async (req) => {
   if (body.code) {
     checkOtp(phone, String(body.code).trim());
   } else if (body.password) {
-    if (!config.doctorDemoPassword) {
+    const expected = config.doctorLogins.get(phone) || config.doctorDemoPassword;
+    if (!expected) {
       throw new HttpError(400, 'Для этого номера вход по паролю не настроен — войдите по коду из WhatsApp');
     }
     const a = Buffer.from(String(body.password));
-    const b = Buffer.from(config.doctorDemoPassword);
+    const b = Buffer.from(expected);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(400, 'Неверный номер или пароль');
   } else {
     throw new HttpError(400, 'Введите код или пароль');

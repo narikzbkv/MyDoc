@@ -27,5 +27,7 @@ services:
         sync: false
       - key: DOCTOR_DEMO_PASSWORD
         sync: false
+      - key: DOCTOR_LOGINS
+        sync: false
       - key: DEMO_PATIENT_LOGINS
         sync: false
