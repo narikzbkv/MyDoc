@@ -23,6 +23,7 @@
 | Устройство | Ссылка |
 |---|---|
 | **iPhone, Android, компьютер (браузер)** | **https://mydoc-9vz6.onrender.com** |
+| **Android (APK)** | [MyDoc.apk](https://expo.dev/artifacts/eas/RAm3K-8xyYqt8k7_iwmKdVdWusd22YHompHB7iuUn9E.apk) — установить на телефон (разрешить установку из неизвестного источника); работает с этим же сервером |
 
 Работает круглосуточно, без компьютера разработчика. Сервер бесплатный: если к нему долго не обращались, первое открытие может занять до минуты (GitHub Actions пингует его каждые 10 минут, чтобы этого не происходило). База приложения (чаты, протоколы из приложения, отзывы) на бесплатном плане сбрасывается при перезапуске сервера; данные MyDoc не затрагиваются.
 
@@ -48,6 +49,8 @@ npm run tunnel                  # = expo start --tunnel ngrok; QR-код → Exp
 ### Деплой (Render, бесплатно)
 
 `render.yaml` в корне — Blueprint для [Render](https://render.com): сборка `npx expo export -p web`, запуск `node server.js` (веб-версия из `dist/client` + API-роуты BFF из `dist/server` через `expo-server`). Каждый push в `main` пересобирает сервис. Секреты (`MYDOC_API_TOKEN`, `OPENAI_API_KEY`, `DOCTOR_DEMO_PASSWORD`, `DEMO_PATIENT_LOGINS`) задаются в панели Render, `SESSION_SECRET` генерируется автоматически. Локальная проверка production-сборки: `npm run build:web && npm run serve`.
+
+APK для Android собирается в облаке EAS: `MYDOC_EAS=1 npx eas-cli build -p android --profile apk` (профиль в `eas.json`, адрес сервера — `EXPO_PUBLIC_API_URL`). Привязка к проекту EAS подключается в `app.config.js` только при сборке, чтобы ссылка Expo Go оставалась доступной всем.
 
 ### Тестовые доступы
 
