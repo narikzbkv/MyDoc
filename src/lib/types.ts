@@ -69,6 +69,12 @@ export interface Protocol {
 }
 export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
 
+/**
+ * Раздел, который добавляется в конец любого шаблона: сюда голосовой ввод кладёт медицинские сведения,
+ * для которых в шаблоне нет подходящего поля (например, почка в протоколе УЗИ брюшной полости).
+ */
+export const EXTRA_GROUP = 'Дополнительные данные';
+
 export interface BookingService {
   id: number; cat_id: number; name: string; cost: number; minCost: number; maxCost: number; duration: number;
   slots_count: number; first_date: string;

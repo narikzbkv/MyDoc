@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 
+import { EXTRA_GROUP } from '@/lib/types';
+
 import { almaty } from './appointments';
+import { BUILTIN_TEMPLATES } from './builtin-templates';
 import { all, now, one, run } from './db';
 import { branchMap, userMap } from './directory';
 import { getAllCursor } from './mydoc';
@@ -181,21 +184,38 @@ export async function templates(): Promise<ProtocolTemplate[]> {
     }
     return Array.from(freq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => v);
   };
-  return Array.from(byTitle.entries())
-    .map(([title, { row, usage, all }]) => ({
-      id: crypto.createHash('sha1').update(title).digest('hex').slice(0, 12),
-      title,
-      usage,
-      groups: toGroups(row).map((g) => ({
-        ...g,
-        fields: g.fields.map((f) => ({
-          ...f,
-          value: f.type === 'textarea' || f.type === 'input' ? (f.template ?? '') : '',
-          suggestions: f.type === 'textarea' || f.type === 'input' ? phrases(all, g.name, f.label) : [],
-        })),
+  const fromMydoc: ProtocolTemplate[] = Array.from(byTitle.entries()).map(([title, { row, usage, all }]) => ({
+    id: templateId(title),
+    title,
+    usage,
+    groups: toGroups(row).map((g) => ({
+      ...g,
+      fields: g.fields.map((f) => ({
+        ...f,
+        value: f.type === 'textarea' || f.type === 'input' ? (f.template ?? '') : '',
+        suggestions: f.type === 'textarea' || f.type === 'input' ? phrases(all, g.name, f.label) : [],
       })),
-    }))
-    .sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+    })),
+  }));
+  // Встроенные шаблоны клиники — если такого шаблона ещё нет среди осмотров MyDoc.
+  const known = new Set(fromMydoc.map((t) => t.title.toLowerCase()));
+  const builtin: ProtocolTemplate[] = BUILTIN_TEMPLATES.filter((t) => !known.has(t.title.toLowerCase())).map((t) => ({
+    id: templateId(t.title),
+    title: t.title,
+    usage: 0,
+    groups: t.groups.map((g) => ({ ...g, fields: g.fields.map((f) => ({ ...f, value: f.type === 'textarea' ? (f.template ?? '') : '', suggestions: [] })) })),
+  }));
+  return [...fromMydoc, ...builtin].map(withExtraGroup).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+}
+
+const templateId = (title: string) => crypto.createHash('sha1').update(title).digest('hex').slice(0, 12);
+
+/** В конец любого шаблона — раздел «Дополнительные данные» для сведений, которым нет поля в шаблоне. */
+function withExtraGroup(t: ProtocolTemplate): ProtocolTemplate {
+  if (t.groups.some((g) => g.name === EXTRA_GROUP)) return t;
+  const num = Math.max(0, ...t.groups.map((g) => g.num)) + 1;
+  const field: ProtocolField = { label: EXTRA_GROUP, type: 'textarea', options: [], template: '', flags: '1,1', value: '', suggestions: [] };
+  return { ...t, groups: [...t.groups, { num, name: EXTRA_GROUP, fields: [field] }] };
 }
 
 /* ---------- Протоколы, заполненные в приложении (SQLite) ---------- */

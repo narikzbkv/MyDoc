@@ -7,7 +7,7 @@ import { tr } from '@/lib/i18n';
 import { dropDraft, isQueued, loadDraft, saveDraft } from '@/lib/offline';
 import { useApi } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
-import type { Protocol, ProtocolField, ProtocolTemplate } from '@/lib/types';
+import { EXTRA_GROUP, type Protocol, type ProtocolField, type ProtocolTemplate } from '@/lib/types';
 import { Badge, Button, Card, Chip, ErrorState, Input, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { colors } from '@/ui/theme';
 import { MicButton, useDictation, type VoiceState } from '@/ui/voice';
@@ -143,16 +143,37 @@ export default function ProtocolNew() {
     setVoiceNote(null);
     try {
       const fields = tpl.groups.flatMap((g, gi) =>
-        g.fields.map((f, fi) => ({ key: `${gi}.${fi}`, label: [g.name, f.label].filter(Boolean).join(' / ') || tr('Поле'), type: f.type || 'text', options: f.options })),
+        g.name === EXTRA_GROUP
+          ? []
+          : g.fields.map((f, fi) => ({
+              key: `${gi}.${fi}`,
+              label: [g.name, f.label].filter(Boolean).join(' / ') || tr('Поле'),
+              type: f.type || 'text',
+              options: f.options,
+              unit: f.unit,
+              template: f.template,
+            })),
       );
-      const r = await api<{ values: Record<string, string> }>('/ai/fill', { method: 'POST', body: { text, fields } });
+      const r = await api<{ values: Record<string, string>; extra?: string; discarded?: string[] }>('/ai/fill', { method: 'POST', body: { text, fields } });
       const keys = Object.keys(r.values);
+      const extraGi = tpl.groups.findIndex((g) => g.name === EXTRA_GROUP);
       setValues((prev) => {
         const next = prev.map((row, gi) => row.map((v, fi) => r.values[`${gi}.${fi}`] ?? v));
+        // Сведения, которым нет поля в шаблоне, дописываются в «Дополнительные данные».
+        if (r.extra && extraGi >= 0 && next[extraGi]) {
+          const cur = (next[extraGi][0] ?? '').trim();
+          next[extraGi] = [cur ? `${cur}\n${r.extra}` : r.extra, ...next[extraGi].slice(1)];
+        }
         if (!editing) void saveDraft(draftKey(tpl), next);
         return next;
       });
-      setVoiceNote(keys.length ? tr('Заполнено полей по диктовке: {0}. Проверьте перед сохранением.', keys.length) : tr('Не удалось разобрать диктовку по полям — попробуйте подробнее.'));
+      const parts = [
+        keys.length ? tr('Заполнено полей по диктовке: {0}.', keys.length) : tr('Не удалось разобрать диктовку по полям — попробуйте подробнее.'),
+        r.extra ? tr('Сведения без поля в шаблоне — в «Дополнительных данных».') : '',
+        r.discarded?.length ? tr('Отсеяно посторонних фраз: {0}.', r.discarded.length) : '',
+        keys.length ? tr('Проверьте перед сохранением.') : '',
+      ];
+      setVoiceNote(parts.filter(Boolean).join(' '));
     } catch (e) {
       setVoiceNote((e as Error).message);
     } finally {
@@ -160,7 +181,20 @@ export default function ProtocolNew() {
       setTarget(null);
     }
   };
-  const dictation = useDictation((text) => void onDictated(text));
+  // Подсказка для распознавания речи: названия полей шаблона — меньше ошибок в медицинских терминах.
+  const sttPrompt = tpl
+    ? `Медицинская диктовка врача: ${tpl.title}. ${tpl.groups
+        .filter((g) => g.name !== EXTRA_GROUP && g.fields.length)
+        .map((g) => `${g.name}: ${g.fields.map((f) => f.label).filter(Boolean).join(', ')}`)
+        .join('. ')}`.slice(0, 480)
+    : undefined;
+  const dictation = useDictation((text) => void onDictated(text), sttPrompt);
+  // Незаполненные поля — выводятся в конце протокола, чтобы врач ничего не пропустил.
+  const missing = tpl
+    ? tpl.groups.flatMap((g, gi) =>
+        g.name === EXTRA_GROUP ? [] : g.fields.map((f, fi) => ({ gi, fi, f, g })).filter(({ gi: a, fi: b }) => !(values[a]?.[b] ?? '').trim()),
+      )
+    : [];
   const micFor = (gi: number, fi: number) => {
     const mine = typeof target === 'object' && target?.gi === gi && target?.fi === fi;
     const state: VoiceState = mine ? dictation.state : 'idle';
@@ -281,6 +315,18 @@ export default function ProtocolNew() {
                   </Section>
                 ) : null,
               )}
+              {missing.length ? (
+                <Section title={tr('Не заполнено: {0}', missing.length)}>
+                  <Card tone={colors.warningSoft} style={{ gap: 6 }}>
+                    <T variant="small">Эти поля остались без значений. Надиктуйте недостающее — ИИ заполнит только то, что вы скажете, остальное не изменится.</T>
+                    {missing.map(({ gi, fi, f, g }) => (
+                      <T key={`${gi}.${fi}`} variant="small">• {[g.name, f.label].filter(Boolean).join(' · ')}</T>
+                    ))}
+                  </Card>
+                </Section>
+              ) : tpl.groups.length ? (
+                <Notice icon="circle-check" text="Все поля шаблона заполнены." />
+              ) : null}
               {!editing ? (
                 <Section title="Контрольный визит">
                   <Card style={{ gap: 10 }}>

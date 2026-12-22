@@ -11,6 +11,11 @@ import type { Session } from './session';
 const KEY = () => process.env.OPENAI_API_KEY || '';
 const MODEL = () => process.env.OPENAI_MODEL || 'gpt-5.4-mini';
 const STT_MODEL = () => process.env.OPENAI_STT_MODEL || 'gpt-4o-transcribe';
+/**
+ * Модель для раскладки диктовки по полям протокола. По умолчанию полная gpt-5.4: на реальной диктовке УЗИ
+ * лёгкая модель путала поля (воротная вена → другой размер) и признаки соседних органов.
+ */
+const FILL_MODEL = () => process.env.OPENAI_FILL_MODEL || 'gpt-5.4';
 
 export const aiEnabled = () => Boolean(KEY());
 
@@ -42,12 +47,12 @@ async function openai<T>(path: string, init: RequestInit, timeoutMs = 60_000): P
 
 interface ChatCompletion { choices: { message: { content: string | null } }[] }
 
-async function completeJson<T>(messages: unknown[], schema: Record<string, unknown>, name: string): Promise<T> {
+async function completeJson<T>(messages: unknown[], schema: Record<string, unknown>, name: string, model = MODEL()): Promise<T> {
   const r = await openai<ChatCompletion>('/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: MODEL(),
+      model,
       messages,
       response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
     }),
@@ -243,46 +248,147 @@ export async function transcribe(file: Blob, lang: string, prompt?: string): Pro
   return (r.text ?? '').trim();
 }
 
-/** Раскладывает надиктованный текст по полям шаблона протокола. */
-export async function fillProtocol(
-  dictation: string,
-  fields: { key: string; label: string; type: string; options: string[] }[],
-  lang: string,
-): Promise<Record<string, string>> {
+export interface FillField { key: string; label: string; type: string; options: string[]; unit?: string; template?: string }
+export interface FillResult {
+  /** Значения полей: key → значение. */
+  values: Record<string, string>;
+  /** Медицинские сведения, для которых в шаблоне нет поля, — для раздела «Дополнительные данные». */
+  extra: string;
+  /** Посторонние фразы, которые не вошли в протокол (команды пациенту, разговоры). */
+  discarded: string[];
+  /** key полей, которые по диктовке не заполнены. */
+  missing: string[];
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\d.,=]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Слова стенограммы для сверки цитат: нижний регистр, ё→е, числа с десятичной запятой («1.7» → «1,7»). */
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/(\d)\.(\d)/g, '$1,$2')
+    .split(/[^a-zа-яәіңғүұқөһ0-9,]+|,(?!\d)|(?<!\d),/i)
+    .map((w) => w.trim())
+    .filter((w) => w.length > 1 || /\d/.test(w));
+
+/**
+ * Вариант шаблона с пропуском для размера («акустической тенью д.= мм», «размером  мм»): если модель оставила
+ * пропуск пустым, а в цитате врача ровно одно число — подставляем его.
+ */
+function fillBlanks(value: string, quote: string): string {
+  const blank = /(д\.\s*=|размером)\s+мм/i;
+  if (!blank.test(value)) return value;
+  const nums = quote.replace(/(\d)\.(\d)/g, '$1,$2').match(/\d+(?:,\d+)?/g) ?? [];
+  return nums.length === 1 ? value.replace(blank, (_m, p: string) => `${p} ${nums[0]} мм`) : value;
+}
+
+/** Значение совпадает с вариантом шаблона (в т. ч. вариант с пропусками, куда вставлены продиктованные цифры). */
+function matchOption(value: string, options: string[]): string | null {
+  const v = norm(value);
+  for (const o of options) {
+    const n = norm(o);
+    if (v === n) return o.trim();
+    const head = n.slice(0, Math.min(25, n.length));
+    if (head.length >= 12 && v.startsWith(head)) return value.trim();
+  }
+  return null;
+}
+
+/**
+ * Раскладывает надиктованный текст по полям шаблона протокола. Диктовка может идти прямо во время
+ * исследования: команды пациенту и посторонние разговоры отсеиваются, сведения без поля в шаблоне
+ * возвращаются отдельно (extra).
+ */
+export async function fillProtocol(dictation: string, fields: FillField[], lang: string): Promise<FillResult> {
   const schema = {
     type: 'object',
     additionalProperties: false,
-    required: ['values'],
+    required: ['values', 'extra', 'discarded'],
     properties: {
       values: {
         type: 'array',
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'value'],
-          properties: { key: { type: 'string' }, value: { type: 'string' } },
+          required: ['key', 'quote', 'value'],
+          properties: {
+            key: { type: 'string' },
+            quote: { type: 'string', description: 'Дословный фрагмент стенограммы, из которого взято значение' },
+            value: { type: 'string' },
+          },
         },
       },
+      extra: { type: 'string', description: 'Медицинские сведения, для которых нет поля в шаблоне; пустая строка, если таких нет' },
+      discarded: { type: 'array', maxItems: 20, items: { type: 'string' }, description: 'Посторонние фразы, не вошедшие в протокол' },
     },
   };
+  const describe = (f: FillField) => {
+    const kind =
+      f.type === 'numbers' ? `число${f.unit ? ` (${f.unit})` : ''}`
+      : f.type === 'checkbox' ? 'несколько вариантов'
+      : f.options.length ? 'один вариант'
+      : 'текст';
+    const extra = f.options.length ? ` | варианты: ${f.options.join(' / ')}` : f.template ? ` | шаблон: ${f.template.replace(/\s+/g, ' ')}` : '';
+    return `${f.key} | ${f.label} | ${kind}${extra}`;
+  };
   const sys = [
-    `Ты помогаешь врачу заполнить протокол приёма по надиктованному тексту. Пиши на ${LANG_NAME[lang] ?? 'русском'} языке, медицинским стилем, кратко, без выдумок.`,
-    'Заполняй только поля, для которых в диктовке есть сведения; остальные пропусти. Для полей с вариантами (options) выбирай точно один из вариантов или пропускай. Ничего не добавляй от себя.',
-    'Поля шаблона (key | название | тип | варианты):',
-    ...fields.map((f) => `${f.key} | ${f.label} | ${f.type}${f.options.length ? ` | ${f.options.join(' / ')}` : ''}`),
+    `Ты — медицинский секретарь. Тебе дают стенограмму диктовки врача, часто записанную прямо во время исследования (например, УЗИ). Заполни по ней протокол. Пиши на ${LANG_NAME[lang] ?? 'русском'} языке, медицинским стилем, кратко.`,
+    'ОТСЕВ. В стенограмме бывают команды пациенту («вдох», «не дышите», «повернитесь на бок», «одевайтесь»), разговоры, комментарии и пояснения для коллег, повторы и оговорки. Всё, что не является медицинскими данными исследования, в протокол не попадает — перечисли такие фразы коротко в discarded.',
+    'РАСКЛАДКА. Врач может переходить от органа к органу и возвращаться — относи каждое значение к органу и полю по смыслу. Признаки без названия органа («контуры четкие», «структура неоднородная», «эхоплотность средняя») относятся к органу, о котором врач говорил непосредственно перед ними. Название поля состоит из раздела и подписи («ПЕЧЕНЬ / Левая доля»); число кладётся только в поле с тем же названием (воротная вена → «Диаметр воротной вены», а не другой размер).',
+    'ДОКАЗАТЕЛЬНОСТЬ. Для каждого значения в quote приведи дословный фрагмент стенограммы (3–15 слов), где врач это сказал. Нет такого фрагмента — поле НЕ заполняй. Значение по умолчанию, «норма» или единственный вариант без слов врача — нельзя.',
+    '• Число: только цифры, десятичная запятая, без единицы; число должно быть в quote. Если для органа названо несколько чисел подряд, раскладывай их по полям размеров этого органа в порядке шаблона: «желчный пузырь 29, 14» → длина 29, ширина 14; «селезенка 95, 44» → длина 95, ширина 44; «левая доля печени 77, 71» → левая доля 77, кранио-каудальный размер 71.',
+    '• Один вариант: выбери вариант, совпадающий по смыслу со словами врача (например, «эхоплотность средняя» = «обычная.»), и скопируй его текст дословно. Если в варианте есть пропуски для цифр («размером  мм», «д.= мм»), вставь продиктованные цифры. Если врач сказал противоположное варианту или то, чего нет среди вариантов (например, «структура неоднородная», а вариант только «однородная.»), НЕ выбирай вариант — напиши кратко слова врача («неоднородная.») в это же поле, а не в extra.',
+    '• Несколько вариантов: только тексты вариантов, через «; »; в вариантах с пропусками («д.= мм», «размером  мм») обязательно вставь продиктованные цифры («акустической тенью д.= 9 мм»).',
+    '• Текст: кратко его словами; шаблон поля подсказывает формат.',
+    'Заключение и рекомендации заполняй, только если врач прямо их продиктовал («заключение: …», «рекомендовано …»); не выводи заключение сам из находок.',
+    'ДОПОЛНИТЕЛЬНЫЕ ДАННЫЕ. Медицинские сведения исследования, для которых в шаблоне нет поля (другой орган; признак органа из шаблона, которому нет отдельного поля, например «кровоток печени антеградный», «эхоплотность селезенки средняя»; дополнительная находка), запиши в extra — по органам, медицинским стилем, например «Правая почка: положение типичное, контуры четкие, ровные, размеры 95×55×47 мм…». Не дублируй в extra то, что уже записано в поле, и не пиши о том, чего врач не описал («не описано», «не указано»). Если таких сведений нет — пустая строка.',
+    'Исправляй очевидные ошибки распознавания терминов (например, «холед» → «холедох», «оханка» → «лоханка», «паренхема» → «паренхима»).',
+    '',
+    'Поля шаблона (key | название | тип | варианты или шаблон):',
+    ...fields.map(describe),
   ].join('\n');
-  const out = await completeJson<{ values: { key: string; value: string }[] }>(
-    [{ role: 'system', content: sys }, { role: 'user', content: dictation.slice(0, 12000) }],
+  const out = await completeJson<{ values: { key: string; quote: string; value: string }[]; extra: string; discarded: string[] }>(
+    [{ role: 'system', content: sys }, { role: 'user', content: dictation.slice(0, 20000) }],
     schema,
     'protocol_fill',
+    FILL_MODEL(),
   );
+  // Проверка на выдумки: значение принимается, только если его цитата действительно есть в стенограмме.
+  const said = words(dictation);
+  const saidSet = new Set(said);
+  const grounded = (quote: string) => {
+    const q = words(quote);
+    if (!q.length) return false;
+    return q.filter((w) => saidSet.has(w)).length / q.length >= 0.75;
+  };
+  const conclusionSaid = /заключени|рекоменд/i.test(dictation);
   const allowed = new Map(fields.map((f) => [f.key, f]));
-  const res: Record<string, string> = {};
+  const values: Record<string, string> = {};
   for (const v of out.values ?? []) {
     const f = allowed.get(v.key);
-    if (!f || !v.value.trim()) continue;
-    if (f.options.length && !f.options.includes(v.value.trim())) continue;
-    res[v.key] = v.value.trim();
+    const raw = String(v.value ?? '').trim();
+    if (!f || !raw || !grounded(String(v.quote ?? ''))) continue;
+    if (/заключени|рекоменд/i.test(f.label) && !conclusionSaid) continue;
+    if (f.type === 'numbers') {
+      const n = raw.match(/-?\d+(?:[.,]\d+)?/);
+      // Число должно прозвучать в диктовке — иначе это выдумка.
+      if (n && saidSet.has(n[0].replace('.', ','))) values[v.key] = n[0].replace('.', ',');
+    } else if (f.type === 'checkbox' && f.options.length) {
+      const picked = raw
+        .split(/;\s*/)
+        .map((x) => matchOption(x, f.options))
+        .filter((x): x is string => Boolean(x))
+        .map((x) => fillBlanks(x, String(v.quote ?? '')));
+      if (picked.length) values[v.key] = picked.join(', ');
+    } else {
+      values[v.key] = fillBlanks(raw, String(v.quote ?? '')).slice(0, 1000);
+    }
   }
-  return res;
+  return {
+    values,
+    extra: String(out.extra ?? '').trim().slice(0, 4000),
+    discarded: (out.discarded ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20),
+    missing: fields.filter((f) => !(f.key in values)).map((f) => f.key),
+  };
 }
