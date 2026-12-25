@@ -14,7 +14,7 @@ export const POST = handler(async (req) => {
   const file = form.get('file');
   if (!file || typeof file === 'string') throw new HttpError(400, 'Не удалось получить запись');
   const lang = String(form.get('lang') ?? req.headers.get('accept-language') ?? 'ru').slice(0, 2);
-  const text = await transcribe(file as Blob, lang, typeof form.get('prompt') === 'string' ? String(form.get('prompt')).slice(0, 500) : undefined);
+  const text = await transcribe(file as Blob, lang);
   if (!text) throw new HttpError(422, 'Речь не распознана — попробуйте ещё раз');
   return { text };
 });

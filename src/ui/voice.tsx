@@ -1,4 +1,4 @@
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { type RecordingOptions, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 
@@ -10,9 +10,17 @@ import { colors } from './theme';
 
 export type VoiceState = 'idle' | 'rec' | 'busy';
 
+/** Моно 48 кбит/с: для речи достаточно, а исследование на 30–40 минут укладывается в лимит 25 МБ. */
+const SPEECH: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  numberOfChannels: 1,
+  bitRate: 48_000,
+  web: { mimeType: 'audio/webm', bitsPerSecond: 48_000 },
+};
+
 /** Диктовка: запись с микрофона → распознавание на сервере → текст. Аудио нигде не хранится. */
-export function useDictation(onText: (text: string) => void, prompt?: string) {
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+export function useDictation(onText: (text: string) => void) {
+  const recorder = useAudioRecorder(SPEECH);
   const [state, setState] = useState<VoiceState>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +58,6 @@ export function useDictation(onText: (text: string) => void, prompt?: string) {
         form.append('file', { uri, name: 'voice.m4a', type: 'audio/m4a' } as unknown as Blob);
       }
       form.append('lang', getLang());
-      if (prompt) form.append('prompt', prompt);
       const r = await apiUpload<{ text: string }>('/ai/transcribe', form);
       onText(r.text);
     } catch (e) {

@@ -10,7 +10,11 @@ import type { Session } from './session';
 /** Ключ OpenAI живёт только на сервере (.env.local), в клиентский бандл не попадает. */
 const KEY = () => process.env.OPENAI_API_KEY || '';
 const MODEL = () => process.env.OPENAI_MODEL || 'gpt-5.4-mini';
-const STT_MODEL = () => process.env.OPENAI_STT_MODEL || 'gpt-4o-transcribe';
+/**
+ * Распознавание речи. gpt-4o-transcribe на реальных записях УЗИ теряла целые разделы (и отключается 26.02.2027),
+ * gpt-transcribe распознала те же записи целиком.
+ */
+const STT_MODEL = () => process.env.OPENAI_STT_MODEL || 'gpt-transcribe';
 /**
  * Модель для раскладки диктовки по полям протокола. По умолчанию полная gpt-5.4: на реальной диктовке УЗИ
  * лёгкая модель путала поля (воротная вена → другой размер) и признаки соседних органов.
@@ -21,7 +25,8 @@ export const aiEnabled = () => Boolean(KEY());
 
 const LANG_NAME: Record<string, string> = { ru: 'русском', kk: 'казахском', en: 'английском' };
 
-async function openai<T>(path: string, init: RequestInit, timeoutMs = 60_000): Promise<T> {
+/** Запрос к OpenAI с повтором при обрыве сети: долгая диктовка не должна пропадать из-за секундного сбоя. */
+async function openai<T>(path: string, init: RequestInit, timeoutMs = 60_000, retries = 2): Promise<T> {
   if (!aiEnabled()) throw new HttpError(503, 'Ассистент временно недоступен');
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -34,11 +39,21 @@ async function openai<T>(path: string, init: RequestInit, timeoutMs = 60_000): P
     const j = (await r.json().catch(() => ({}))) as T & { error?: { message?: string } };
     if (!r.ok) {
       console.error('[ai] openai error', r.status, j.error?.message);
+      // Временные сбои на стороне OpenAI (500–504, перегрузка) обычно проходят со второй попытки.
+      if ((r.status >= 500 || r.status === 429) && retries > 0) {
+        await new Promise((ok) => setTimeout(ok, 2000));
+        return openai<T>(path, init, timeoutMs, retries - 1);
+      }
       throw new HttpError(502, 'Ассистент сейчас не отвечает, попробуйте ещё раз');
     }
     return j;
   } catch (e) {
     if (e instanceof HttpError) throw e;
+    console.error('[ai] network error', (e as Error).message, (e as { cause?: { code?: string } }).cause?.code ?? '');
+    if (!ctrl.signal.aborted && retries > 0) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return openai<T>(path, init, timeoutMs, retries - 1);
+    }
     throw new HttpError(504, 'Ассистент сейчас не отвечает, попробуйте ещё раз');
   } finally {
     clearTimeout(t);
@@ -56,7 +71,7 @@ async function completeJson<T>(messages: unknown[], schema: Record<string, unkno
       messages,
       response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
     }),
-  });
+  }, 5 * 60_000);
   try {
     return JSON.parse(r.choices[0]?.message.content ?? '{}') as T;
   } catch {
@@ -234,8 +249,11 @@ export async function askAssistant(
 
 // ───────────────────────── Голос врача ─────────────────────────
 
-/** Распознавание речи (диктовка врача). Аудио не сохраняется. */
-export async function transcribe(file: Blob, lang: string, prompt?: string): Promise<string> {
+/**
+ * Распознавание речи (диктовка врача). Аудио не сохраняется. Подсказка (prompt) намеренно не передаётся:
+ * с ней модель возвращала текст самой подсказки вместо речи или обрывала запись.
+ */
+export async function transcribe(file: Blob, lang: string): Promise<string> {
   if (file.size > 25 * 1024 * 1024) throw new HttpError(400, 'Запись слишком длинная');
   const fd = new FormData();
   const type = file.type || 'audio/m4a';
@@ -243,8 +261,7 @@ export async function transcribe(file: Blob, lang: string, prompt?: string): Pro
   fd.append('file', file, `voice.${ext}`);
   fd.append('model', STT_MODEL());
   if (lang === 'ru' || lang === 'kk' || lang === 'en') fd.append('language', lang);
-  fd.append('prompt', prompt || 'Медицинская диктовка врача: жалобы, анамнез, осмотр, диагноз по МКБ-10, назначения, рекомендации.');
-  const r = await openai<{ text: string }>('/audio/transcriptions', { method: 'POST', body: fd }, 90_000);
+  const r = await openai<{ text: string }>('/audio/transcriptions', { method: 'POST', body: fd }, 10 * 60_000);
   return (r.text ?? '').trim();
 }
 
@@ -258,6 +275,8 @@ export interface FillResult {
   discarded: string[];
   /** key полей, которые по диктовке не заполнены. */
   missing: string[];
+  /** Фразы с числами, которые прозвучали, но не вошли ни в поля, ни в extra, — врачу на проверку. */
+  unplaced: string[];
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\d.,=]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -271,6 +290,61 @@ const words = (s: string) =>
     .split(/[^a-zа-яәіңғүұқөһ0-9,]+|,(?!\d)|(?<!\d),/i)
     .map((w) => w.trim())
     .filter((w) => w.length > 1 || /\d/.test(w));
+
+/** Основы числительных: врач и распознавание речи могут дать число словами («от пяти до семи миллиметров»). */
+const NUMERALS: [RegExp, number][] = [
+  [/^(двухсот|двести)/, 200], [/^(трехсот|триста)/, 300], [/^(четырехсот|четыреста)/, 400], [/^(пятисот|пятьсот)/, 500], [/^(сто|ста)$/, 100],
+  [/^одиннадцат/, 11], [/^двенадцат/, 12], [/^тринадцат/, 13], [/^четырнадцат/, 14], [/^пятнадцат/, 15],
+  [/^шестнадцат/, 16], [/^семнадцат/, 17], [/^восемнадцат/, 18], [/^девятнадцат/, 19],
+  [/^двадцат/, 20], [/^тридцат/, 30], [/^сорок/, 40], [/^(пятьдесят|пятидесят)/, 50], [/^(шестьдесят|шестидесят)/, 60],
+  [/^(семьдесят|семидесят)/, 70], [/^(восемьдесят|восьмидесят)/, 80], [/^девяност/, 90], [/^десят[ьи]$/, 10],
+  [/^(ноль|ноля|нуля)$/, 0], [/^(один|одного|одна|одной)$/, 1], [/^(два|две|двух)$/, 2], [/^(три|трех)$/, 3], [/^(четыре|четырех)$/, 4],
+  [/^пят[ьи]$/, 5], [/^шест[ьи]$/, 6], [/^сем[ьи]$/, 7], [/^(восемь|восьми)$/, 8], [/^девят[ьи]$/, 9],
+];
+
+/** Числа, сказанные словами, — цифрами: «двадцать три» → 23, «семнадцать с половиной» → 17,5. */
+function spokenNumbers(tokens: string[]): string[] {
+  const out: string[] = [];
+  let cur: number | null = null;
+  let last = 0;
+  const flush = () => {
+    if (cur != null) out.push(String(cur));
+    cur = null;
+  };
+  for (const t of tokens) {
+    const n = NUMERALS.find(([re]) => re.test(t))?.[1];
+    if (n == null) {
+      if (t === 'половиной' && cur != null) out.push(`${cur},5`);
+      flush();
+    } else {
+      // Разряды складываются только по убыванию: «двадцать» + «три», но не «шесть» + «семь».
+      if (cur != null && last >= 20 && n > 0 && n < (last >= 100 ? 100 : 10)) cur += n;
+      else {
+        flush();
+        cur = n;
+      }
+      last = n;
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Числа из диктовки, которых нет в готовом протоколе, — с окружающей фразой. Не зависит от ответа ИИ. */
+function unplacedNumbers(dictation: string, placed: string): string[] {
+  const numbers = (s: string) => s.replace(/(\d)\.(\d)/g, '$1,$2').match(/\d+(?:,\d+)?/g) ?? [];
+  // «0,50» и «0,5» — одно и то же число.
+  const plain = (n: string) => String(Number(n.replace(',', '.')));
+  const have = new Set(numbers(placed).map(plain));
+  const out: string[] = [];
+  for (const m of dictation.matchAll(/\d+(?:[.,]\d+)?/g)) {
+    if (have.has(plain(m[0]))) continue;
+    const before = dictation.slice(Math.max(0, m.index - 45), m.index).replace(/^\S*\s/, '');
+    const after = dictation.slice(m.index + m[0].length, m.index + m[0].length + 25).replace(/\s\S*$/, '');
+    out.push(`…${before}${m[0]}${after}…`.replace(/\s+/g, ' '));
+  }
+  return out.slice(0, 30);
+}
 
 /**
  * Вариант шаблона с пропуском для размера («акустической тенью д.= мм», «размером  мм»): если модель оставила
@@ -319,7 +393,19 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
           },
         },
       },
-      extra: { type: 'string', description: 'Медицинские сведения, для которых нет поля в шаблоне; пустая строка, если таких нет' },
+      extra: {
+        type: 'array',
+        description: 'Медицинские сведения, для которых нет поля в шаблоне; пустой массив, если таких нет',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['quote', 'text'],
+          properties: {
+            quote: { type: 'string', description: 'Дословный фрагмент стенограммы, из которого взяты сведения' },
+            text: { type: 'string', description: 'Орган и сведения о нём медицинским стилем, например «Правая почка: 95×55×47 мм»' },
+          },
+        },
+      },
       discarded: { type: 'array', maxItems: 20, items: { type: 'string' }, description: 'Посторонние фразы, не вошедшие в протокол' },
     },
   };
@@ -327,7 +413,7 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
     const kind =
       f.type === 'numbers' ? `число${f.unit ? ` (${f.unit})` : ''}`
       : f.type === 'checkbox' ? 'несколько вариантов'
-      : f.options.length ? 'один вариант'
+      : f.options.length ? 'вариант или слова врача'
       : 'текст';
     const extra = f.options.length ? ` | варианты: ${f.options.join(' / ')}` : f.template ? ` | шаблон: ${f.template.replace(/\s+/g, ' ')}` : '';
     return `${f.key} | ${f.label} | ${kind}${extra}`;
@@ -338,25 +424,25 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
     'РАСКЛАДКА. Врач может переходить от органа к органу и возвращаться — относи каждое значение к органу и полю по смыслу. Признаки без названия органа («контуры четкие», «структура неоднородная», «эхоплотность средняя») относятся к органу, о котором врач говорил непосредственно перед ними. Название поля состоит из раздела и подписи («ПЕЧЕНЬ / Левая доля»); число кладётся только в поле с тем же названием (воротная вена → «Диаметр воротной вены», а не другой размер).',
     'ДОКАЗАТЕЛЬНОСТЬ. Для каждого значения в quote приведи дословный фрагмент стенограммы (3–15 слов), где врач это сказал. Нет такого фрагмента — поле НЕ заполняй. Значение по умолчанию, «норма» или единственный вариант без слов врача — нельзя.',
     '• Число: только цифры, десятичная запятая, без единицы; число должно быть в quote. Если для органа названо несколько чисел подряд, раскладывай их по полям размеров этого органа в порядке шаблона: «желчный пузырь 29, 14» → длина 29, ширина 14; «селезенка 95, 44» → длина 95, ширина 44; «левая доля печени 77, 71» → левая доля 77, кранио-каудальный размер 71.',
-    '• Один вариант: выбери вариант, совпадающий по смыслу со словами врача (например, «эхоплотность средняя» = «обычная.»), и скопируй его текст дословно. Если в варианте есть пропуски для цифр («размером  мм», «д.= мм»), вставь продиктованные цифры. Если врач сказал противоположное варианту или то, чего нет среди вариантов (например, «структура неоднородная», а вариант только «однородная.»), НЕ выбирай вариант — напиши кратко слова врача («неоднородная.») в это же поле, а не в extra.',
+    '• Один вариант: выбери вариант, совпадающий по смыслу со словами врача (например, «эхоплотность средняя» = «обычная.»), и скопируй его текст дословно. Если в варианте есть пропуски для цифр («размером  мм», «д.= мм»), вставь продиктованные цифры. Если врач сказал противоположное варианту или то, чего нет среди вариантов (например, «структура неоднородная», а вариант только «однородная.»), НЕ выбирай вариант — напиши кратко слова врача («неоднородная.») в это же поле, а не в extra. Поле с вариантом почти всегда содержит только норму, а патологию врач называет своими словами — её место в этом поле: «матка в ретропозиции» → МАТКА / Расположена = «в ретропозиции»; «структура шейки неоднородная за счет включений до 4 мм» → ШЕЙКА МАТКИ / Эхоструктура = «неоднородная за счет включений до 4 мм»; «жидкость определяется до 17 мм» → поле о жидкости = «определяется», размер = 17. «плацента по передней правобоковой стенке» → ПЛАЦЕНТА / Локализация. Признак одного органа не переноси на соседний. «По месячным 41 неделя» → срок по ПДПМ, гестационный возраст = «41 неделя»; срок, названный по размерам плода или по УЗИ, → гестационный возраст по УЗИ. Прежде чем класть сведения в extra, проверь, что подходящего поля действительно нет: каждое названное врачом измерение должно попасть в своё поле или, если поля нет, в extra.',
     '• Несколько вариантов: только тексты вариантов, через «; »; в вариантах с пропусками («д.= мм», «размером  мм») обязательно вставь продиктованные цифры («акустической тенью д.= 9 мм»).',
     '• Текст: кратко его словами; шаблон поля подсказывает формат.',
     'Заключение и рекомендации заполняй, только если врач прямо их продиктовал («заключение: …», «рекомендовано …»); не выводи заключение сам из находок.',
-    'ДОПОЛНИТЕЛЬНЫЕ ДАННЫЕ. Медицинские сведения исследования, для которых в шаблоне нет поля (другой орган; признак органа из шаблона, которому нет отдельного поля, например «кровоток печени антеградный», «эхоплотность селезенки средняя»; дополнительная находка), запиши в extra — по органам, медицинским стилем, например «Правая почка: положение типичное, контуры четкие, ровные, размеры 95×55×47 мм…». Не дублируй в extra то, что уже записано в поле, и не пиши о том, чего врач не описал («не описано», «не указано»). Если таких сведений нет — пустая строка.',
+    'ДОПОЛНИТЕЛЬНЫЕ ДАННЫЕ. Медицинские сведения исследования, для которых в шаблоне нет поля (другой орган; признак органа из шаблона, которому нет отдельного поля, например «кровоток печени антеградный», «эхоплотность селезенки средняя»; дополнительная находка), запиши в extra — один элемент на орган, с дословной цитатой в quote, медицинским стилем, например «Правая почка: положение типичное, контуры четкие, ровные, размеры 95×55×47 мм…». Не дублируй в extra то, что уже записано в поле, и не пиши о том, чего врач не описал («не описано», «не указано»). Только факты из слов врача: никаких выводов, оценок («расширены», «увеличена») и «заключений по смыслу», если врач этого не произнёс. Если таких сведений нет — пустой массив.',
     'Исправляй очевидные ошибки распознавания терминов (например, «холед» → «холедох», «оханка» → «лоханка», «паренхема» → «паренхима»).',
     '',
     'Поля шаблона (key | название | тип | варианты или шаблон):',
     ...fields.map(describe),
   ].join('\n');
-  const out = await completeJson<{ values: { key: string; quote: string; value: string }[]; extra: string; discarded: string[] }>(
-    [{ role: 'system', content: sys }, { role: 'user', content: dictation.slice(0, 20000) }],
+  const out = await completeJson<{ values: { key: string; quote: string; value: string }[]; extra: { quote: string; text: string }[]; discarded: string[] }>(
+    [{ role: 'system', content: sys }, { role: 'user', content: dictation.slice(0, 60000) }],
     schema,
     'protocol_fill',
     FILL_MODEL(),
   );
   // Проверка на выдумки: значение принимается, только если его цитата действительно есть в стенограмме.
   const said = words(dictation);
-  const saidSet = new Set(said);
+  const saidSet = new Set([...said, ...spokenNumbers(said)]);
   const grounded = (quote: string) => {
     const q = words(quote);
     if (!q.length) return false;
@@ -381,13 +467,23 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
         .filter((x): x is string => Boolean(x))
         .map((x) => fillBlanks(x, String(v.quote ?? '')));
       if (picked.length) values[v.key] = picked.join(', ');
+    } else if (/[a-z][а-яё]|[а-яё][a-z]/i.test(raw)) {
+      // Сбой модели: латиница внутри русского слова («centralьное»). Берём вариант шаблона, прозвучавший в цитате.
+      const spoken = f.options.find((o) => norm(String(v.quote ?? '')).includes(norm(o)));
+      if (spoken) values[v.key] = spoken.trim();
     } else {
       values[v.key] = fillBlanks(raw, String(v.quote ?? '')).slice(0, 1000);
     }
   }
+  const extra = (out.extra ?? [])
+    .filter((x) => x.text?.trim() && grounded(String(x.quote ?? '')))
+    .map((x) => x.text.trim())
+    .join('\n')
+    .slice(0, 8000);
   return {
     values,
-    extra: String(out.extra ?? '').trim().slice(0, 4000),
+    extra,
+    unplaced: unplacedNumbers(dictation, `${Object.values(values).join(' ; ')} ; ${extra}`),
     discarded: (out.discarded ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20),
     missing: fields.filter((f) => !(f.key in values)).map((f) => f.key),
   };

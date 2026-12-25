@@ -5,7 +5,7 @@ import { requireSession } from '@/server/session';
 /**
  * Врач надиктовал приём целиком — раскладываем текст по полям шаблона протокола.
  * Ответ: values (key → значение), extra (сведения без поля в шаблоне), discarded (отсеянные посторонние
- * фразы), missing (key незаполненных полей).
+ * фразы), missing (key незаполненных полей), unplaced (прозвучавшие числа, не вошедшие в протокол).
  */
 export const POST = handler(async (req) => {
   requireSession(req, 'doctor');

@@ -100,6 +100,8 @@ export default function ProtocolNew() {
   const [target, setTarget] = useState<{ gi: number; fi: number } | 'all' | null>(null);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [filling, setFilling] = useState(false);
+  // Числа, которые прозвучали, но не вошли в протокол, — показываем врачу, чтобы ничего не потерялось.
+  const [unplaced, setUnplaced] = useState<string[]>([]);
   // Прошлые протоколы пациента — чтобы скопировать данные из предыдущего осмотра по тому же шаблону.
   const card = useApi<{ protocols: Protocol[] }>(editing ? null : `/doctor/patients/${p.patientId}`);
   const draftKey = (t: ProtocolTemplate) => `proto:${p.patientId}:${p.recordId ?? ''}:${t.id}`;
@@ -141,6 +143,7 @@ export default function ProtocolNew() {
     }
     setFilling(true);
     setVoiceNote(null);
+    setUnplaced([]);
     try {
       const fields = tpl.groups.flatMap((g, gi) =>
         g.name === EXTRA_GROUP
@@ -154,7 +157,7 @@ export default function ProtocolNew() {
               template: f.template,
             })),
       );
-      const r = await api<{ values: Record<string, string>; extra?: string; discarded?: string[] }>('/ai/fill', { method: 'POST', body: { text, fields } });
+      const r = await api<{ values: Record<string, string>; extra?: string; discarded?: string[]; unplaced?: string[] }>('/ai/fill', { method: 'POST', body: { text, fields } });
       const keys = Object.keys(r.values);
       const extraGi = tpl.groups.findIndex((g) => g.name === EXTRA_GROUP);
       setValues((prev) => {
@@ -174,6 +177,7 @@ export default function ProtocolNew() {
         keys.length ? tr('Проверьте перед сохранением.') : '',
       ];
       setVoiceNote(parts.filter(Boolean).join(' '));
+      setUnplaced(r.unplaced ?? []);
     } catch (e) {
       setVoiceNote((e as Error).message);
     } finally {
@@ -181,14 +185,7 @@ export default function ProtocolNew() {
       setTarget(null);
     }
   };
-  // Подсказка для распознавания речи: названия полей шаблона — меньше ошибок в медицинских терминах.
-  const sttPrompt = tpl
-    ? `Медицинская диктовка врача: ${tpl.title}. ${tpl.groups
-        .filter((g) => g.name !== EXTRA_GROUP && g.fields.length)
-        .map((g) => `${g.name}: ${g.fields.map((f) => f.label).filter(Boolean).join(', ')}`)
-        .join('. ')}`.slice(0, 480)
-    : undefined;
-  const dictation = useDictation((text) => void onDictated(text), sttPrompt);
+  const dictation = useDictation((text) => void onDictated(text));
   // Незаполненные поля — выводятся в конце протокола, чтобы врач ничего не пропустил.
   const missing = tpl
     ? tpl.groups.flatMap((g, gi) =>
@@ -315,6 +312,16 @@ export default function ProtocolNew() {
                   </Section>
                 ) : null,
               )}
+              {unplaced.length ? (
+                <Section title={tr('Прозвучало, но не вошло: {0}', unplaced.length)}>
+                  <Card tone={colors.warningSoft} style={{ gap: 6 }}>
+                    <T variant="small">Эти числа есть в диктовке, но их нет в протоколе. Проверьте, нужны ли они.</T>
+                    {unplaced.map((u, i) => (
+                      <T key={i} variant="small">• {u}</T>
+                    ))}
+                  </Card>
+                </Section>
+              ) : null}
               {missing.length ? (
                 <Section title={tr('Не заполнено: {0}', missing.length)}>
                   <Card tone={colors.warningSoft} style={{ gap: 6 }}>
