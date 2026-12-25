@@ -8,13 +8,8 @@ import { fetchSeeing, localProtocols, rowsToProtocols, type Protocol } from './p
 import type { Session } from './session';
 
 /** Ключ OpenAI живёт только на сервере (.env.local), в клиентский бандл не попадает. */
-const KEY = () => process.env.OPENAI_API_KEY || '';
+export const KEY = () => process.env.OPENAI_API_KEY || '';
 const MODEL = () => process.env.OPENAI_MODEL || 'gpt-5.4-mini';
-/**
- * Распознавание речи. gpt-4o-transcribe на реальных записях УЗИ теряла целые разделы (и отключается 26.02.2027),
- * gpt-transcribe распознала те же записи целиком.
- */
-const STT_MODEL = () => process.env.OPENAI_STT_MODEL || 'gpt-transcribe';
 /**
  * Модель для раскладки диктовки по полям протокола. По умолчанию полная gpt-5.4: на реальной диктовке УЗИ
  * лёгкая модель путала поля (воротная вена → другой размер) и признаки соседних органов.
@@ -249,23 +244,14 @@ export async function askAssistant(
 
 // ───────────────────────── Голос врача ─────────────────────────
 
-/**
- * Распознавание речи (диктовка врача). Аудио не сохраняется. Подсказка (prompt) намеренно не передаётся:
- * с ней модель возвращала текст самой подсказки вместо речи или обрывала запись.
- */
-export async function transcribe(file: Blob, lang: string): Promise<string> {
-  if (file.size > 25 * 1024 * 1024) throw new HttpError(400, 'Запись слишком длинная');
-  const fd = new FormData();
-  const type = file.type || 'audio/m4a';
-  const ext = /webm/.test(type) ? 'webm' : /wav/.test(type) ? 'wav' : /mpeg|mp3/.test(type) ? 'mp3' : /ogg/.test(type) ? 'ogg' : 'm4a';
-  fd.append('file', file, `voice.${ext}`);
-  fd.append('model', STT_MODEL());
-  if (lang === 'ru' || lang === 'kk' || lang === 'en') fd.append('language', lang);
-  const r = await openai<{ text: string }>('/audio/transcriptions', { method: 'POST', body: fd }, 10 * 60_000);
-  return (r.text ?? '').trim();
-}
-
 export interface FillField { key: string; label: string; type: string; options: string[]; unit?: string; template?: string }
+/** Число, которое два распознавания услышали по-разному или услышало только одно из них. */
+export interface NumberCheck {
+  key: string;
+  /** differs — разные числа; only_second — основное распознавание пропустило; unconfirmed — второе не подтвердило. */
+  kind: 'differs' | 'only_second' | 'unconfirmed';
+  options: string[];
+}
 export interface FillResult {
   /** Значения полей: key → значение. */
   values: Record<string, string>;
@@ -275,6 +261,8 @@ export interface FillResult {
   discarded: string[];
   /** key полей, которые по диктовке не заполнены. */
   missing: string[];
+  /** Результат сверки с контрольным распознаванием; null — сверки не было. */
+  checks: NumberCheck[] | null;
   /** Фразы с числами, которые прозвучали, но не вошли ни в поля, ни в extra, — врачу на проверку. */
   unplaced: string[];
 }
@@ -298,9 +286,29 @@ const NUMERALS: [RegExp, number][] = [
   [/^шестнадцат/, 16], [/^семнадцат/, 17], [/^восемнадцат/, 18], [/^девятнадцат/, 19],
   [/^двадцат/, 20], [/^тридцат/, 30], [/^сорок/, 40], [/^(пятьдесят|пятидесят)/, 50], [/^(шестьдесят|шестидесят)/, 60],
   [/^(семьдесят|семидесят)/, 70], [/^(восемьдесят|восьмидесят)/, 80], [/^девяност/, 90], [/^десят[ьи]$/, 10],
-  [/^(ноль|ноля|нуля)$/, 0], [/^(один|одного|одна|одной)$/, 1], [/^(два|две|двух)$/, 2], [/^(три|трех)$/, 3], [/^(четыре|четырех)$/, 4],
+  [/^(ноль|ноля|нуля)$/, 0], [/^(один|одного|одна|одно|одной)$/, 1], [/^(два|две|двух)$/, 2], [/^(три|трех)$/, 3], [/^(четыре|четырех)$/, 4],
   [/^пят[ьи]$/, 5], [/^шест[ьи]$/, 6], [/^сем[ьи]$/, 7], [/^(восемь|восьми)$/, 8], [/^девят[ьи]$/, 9],
 ];
+
+/** Дроби словами — цифрами: «двадцать одна целая четыре десятых» → «21,4», «шесть целых восемьдесятых» → «6,8». */
+function decimalWords(text: string): string {
+  const value = (part: string) => {
+    const list = part.toLowerCase().replace(/ё/g, 'е').trim().split(/\s+/);
+    // Числительные берём с конца: «мозжечок двадцать одна целая» → 21.
+    let from = list.length;
+    while (from > 0 && NUMERALS.some(([re]) => re.test(list[from - 1]))) from--;
+    const n = spokenNumbers(list.slice(from));
+    return n.length === 1 ? { n: n[0], rest: part.trim().split(/\s+/).slice(0, from).join(' ') } : null;
+  };
+  return text
+    .replace(/([а-яё]+)(десятых|сотых)/gi, (m, w: string, d: string) => (NUMERALS.some(([re]) => re.test(w.toLowerCase())) ? `${w} ${d}` : m))
+    .replace(/((?:[а-яё]+\s+){1,3})цел(?:ых|ая|ые|ое)\s+((?:[а-яё]+\s+){1,2})(десят(?:ых|ая)|сот(?:ых|ая))/gi, (m, i: string, f: string, d: string) => {
+      const a = value(i);
+      const b = value(f);
+      if (!a || !b || b.rest) return m;
+      return `${a.rest ? `${a.rest} ` : ''}${a.n},${/^сот/i.test(d) ? b.n.padStart(2, '0') : b.n}`;
+    });
+}
 
 /** Числа, сказанные словами, — цифрами: «двадцать три» → 23, «семнадцать с половиной» → 17,5. */
 function spokenNumbers(tokens: string[]): string[] {
@@ -339,9 +347,12 @@ function unplacedNumbers(dictation: string, placed: string): string[] {
   const out: string[] = [];
   for (const m of dictation.matchAll(/\d+(?:[.,]\d+)?/g)) {
     if (have.has(plain(m[0]))) continue;
+    // «4,6 см» в поле с миллиметрами записано как 46.
+    const mm = String(Math.round(Number(m[0].replace(',', '.')) * 100) / 10);
+    if (have.has(mm) && /^\s*(см|сантиметр)/i.test(dictation.slice(m.index + m[0].length))) continue;
     const before = dictation.slice(Math.max(0, m.index - 45), m.index).replace(/^\S*\s/, '');
     const after = dictation.slice(m.index + m[0].length, m.index + m[0].length + 25).replace(/\s\S*$/, '');
-    out.push(`…${before}${m[0]}${after}…`.replace(/\s+/g, ' '));
+    out.push(`…${before}«${m[0]}»${after}…`.replace(/\s+/g, ' '));
   }
   return out.slice(0, 30);
 }
@@ -374,7 +385,55 @@ function matchOption(value: string, options: string[]): string | null {
  * исследования: команды пациенту и посторонние разговоры отсеиваются, сведения без поля в шаблоне
  * возвращаются отдельно (extra).
  */
-export async function fillProtocol(dictation: string, fields: FillField[], lang: string): Promise<FillResult> {
+export async function fillProtocol(text: string, fields: FillField[], lang: string, alt?: string | null): Promise<FillResult> {
+  if (!alt) return { ...(await fillOnce(text, fields, lang)), checks: null };
+  const [main, second] = await Promise.all([
+    fillOnce(text, fields, lang),
+    fillOnce(alt, fields, lang).catch((e) => {
+      console.error('[ai] control fill failed', (e as Error).message);
+      return null;
+    }),
+  ]);
+  return { ...main, checks: second ? compareNumbers(main.values, second.values, alt, fields) : null };
+}
+
+/** Сверяет числовые поля двух независимых распознаваний. Верное число выбирает врач, а не программа. */
+function compareNumbers(a: Record<string, string>, b: Record<string, string>, alt: string, fields: FillField[]): NumberCheck[] {
+  const num = (x: string) => Number(x.replace(',', '.'));
+  const t = words(decimalWords(alt));
+  const heard = new Set([...t, ...spokenNumbers(t)].filter((x) => /^\d/.test(x)).map(num));
+  // Дробь словами без «целых»: «четыре и три» — 4,3, «семь два» — 7,2. Только для подтверждения уже найденного числа.
+  t.forEach((w, i) => {
+    const [p, q] = [spokenNumbers([w])[0], spokenNumbers([t[i + 1] ?? ''])[0]];
+    if (p && q && q.length === 1) heard.add(num(`${p},${q}`));
+  });
+  // Одно и то же продиктованное число, записанное в сантиметрах и миллиметрах, — не расхождение.
+  const same = (x: number, y: number) => [1, 10, 0.1].some((k) => Math.abs(x * k - y) < 0.001);
+  const out: NumberCheck[] = [];
+  for (const f of fields) {
+    const x = a[f.key];
+    const y = b[f.key];
+    if (f.type !== 'numbers') {
+      // Размеры часто записаны текстом («длина 95 мм, толщина 47 мм») — сверяем и числа внутри текста.
+      if (!x || f.type === 'mkb') continue;
+      const inside = (s: string) => (decimalWords(s).replace(/(мм|см|м)\s?[23](?!\d)/gi, '$1').match(/\d+(?:[.,]\d+)?/g) ?? []).map(num);
+      const nx = inside(x);
+      if (!nx.length || nx.every((n) => heard.has(n) || heard.has(n / 10))) continue;
+      const ny = y ? inside(y) : [];
+      if (ny.length && [...nx].sort().join() === [...ny].sort().join()) continue;
+      out.push(y && ny.length ? { key: f.key, kind: 'differs', options: [x, y] } : { key: f.key, kind: 'unconfirmed', options: [x] });
+      continue;
+    }
+    if (x && y) {
+      if (!same(num(x), num(y))) out.push({ key: f.key, kind: 'differs', options: [x, y] });
+    } else if (y) out.push({ key: f.key, kind: 'only_second', options: [y] });
+    else if (x && !heard.has(num(x)) && !heard.has(num(x) / 10)) out.push({ key: f.key, kind: 'unconfirmed', options: [x] });
+  }
+  return out;
+}
+
+async function fillOnce(source: string, fields: FillField[], lang: string): Promise<Omit<FillResult, 'checks'>> {
+  const dictation = decimalWords(source);
   const schema = {
     type: 'object',
     additionalProperties: false,
@@ -415,16 +474,17 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
       : f.type === 'checkbox' ? 'несколько вариантов'
       : f.options.length ? 'вариант или слова врача'
       : 'текст';
-    const extra = f.options.length ? ` | варианты: ${f.options.join(' / ')}` : f.template ? ` | шаблон: ${f.template.replace(/\s+/g, ' ')}` : '';
+    const extra = f.options.length ? ` | варианты: ${f.options.join(' / ')}` : f.template ? ` | ${f.type === 'numbers' ? 'это' : 'шаблон'}: ${f.template.replace(/\s+/g, ' ')}` : '';
     return `${f.key} | ${f.label} | ${kind}${extra}`;
   };
   const sys = [
     `Ты — медицинский секретарь. Тебе дают стенограмму диктовки врача, часто записанную прямо во время исследования (например, УЗИ). Заполни по ней протокол. Пиши на ${LANG_NAME[lang] ?? 'русском'} языке, медицинским стилем, кратко.`,
-    'ОТСЕВ. В стенограмме бывают команды пациенту («вдох», «не дышите», «повернитесь на бок», «одевайтесь»), разговоры, комментарии и пояснения для коллег, повторы и оговорки. Всё, что не является медицинскими данными исследования, в протокол не попадает — перечисли такие фразы коротко в discarded.',
+    'ОТСЕВ. В стенограмме бывают команды пациенту («вдох», «не дышите», «повернитесь на бок», «одевайтесь»), разговоры, комментарии и пояснения для коллег, повторы и оговорки. Всё, что не является медицинскими данными исследования, в протокол не попадает — перечисли такие фразы в discarded: по одной короткой фразе в элементе, не больше 20.',
     'РАСКЛАДКА. Врач может переходить от органа к органу и возвращаться — относи каждое значение к органу и полю по смыслу. Признаки без названия органа («контуры четкие», «структура неоднородная», «эхоплотность средняя») относятся к органу, о котором врач говорил непосредственно перед ними. Название поля состоит из раздела и подписи («ПЕЧЕНЬ / Левая доля»); число кладётся только в поле с тем же названием (воротная вена → «Диаметр воротной вены», а не другой размер).',
     'ДОКАЗАТЕЛЬНОСТЬ. Для каждого значения в quote приведи дословный фрагмент стенограммы (3–15 слов), где врач это сказал. Нет такого фрагмента — поле НЕ заполняй. Значение по умолчанию, «норма» или единственный вариант без слов врача — нельзя.',
     '• Число: только цифры, десятичная запятая, без единицы; число должно быть в quote. Если для органа названо несколько чисел подряд, раскладывай их по полям размеров этого органа в порядке шаблона: «желчный пузырь 29, 14» → длина 29, ширина 14; «селезенка 95, 44» → длина 95, ширина 44; «левая доля печени 77, 71» → левая доля 77, кранио-каудальный размер 71.',
     '• Один вариант: выбери вариант, совпадающий по смыслу со словами врача (например, «эхоплотность средняя» = «обычная.»), и скопируй его текст дословно. Если в варианте есть пропуски для цифр («размером  мм», «д.= мм»), вставь продиктованные цифры. Если врач сказал противоположное варианту или то, чего нет среди вариантов (например, «структура неоднородная», а вариант только «однородная.»), НЕ выбирай вариант — напиши кратко слова врача («неоднородная.») в это же поле, а не в extra. Поле с вариантом почти всегда содержит только норму, а патологию врач называет своими словами — её место в этом поле: «матка в ретропозиции» → МАТКА / Расположена = «в ретропозиции»; «структура шейки неоднородная за счет включений до 4 мм» → ШЕЙКА МАТКИ / Эхоструктура = «неоднородная за счет включений до 4 мм»; «жидкость определяется до 17 мм» → поле о жидкости = «определяется», размер = 17. «плацента по передней правобоковой стенке» → ПЛАЦЕНТА / Локализация. Признак одного органа не переноси на соседний. «По месячным 41 неделя» → срок по ПДПМ, гестационный возраст = «41 неделя»; срок, названный по размерам плода или по УЗИ, → гестационный возраст по УЗИ. Прежде чем класть сведения в extra, проверь, что подходящего поля действительно нет: каждое названное врачом измерение должно попасть в своё поле или, если поля нет, в extra.',
+    'НЕРАЗБОРЧИВО. «…» в стенограмме — место, которое не удалось распознать. Если рядом с числом не слышно, какой это показатель («… 1,37, потому что»), не угадывай поле и не заполняй его. Единицы переводи под поле: «4,6 см» в поле с мм → 46.',
     '• Несколько вариантов: только тексты вариантов, через «; »; в вариантах с пропусками («д.= мм», «размером  мм») обязательно вставь продиктованные цифры («акустической тенью д.= 9 мм»).',
     '• Текст: кратко его словами; шаблон поля подсказывает формат.',
     'Заключение и рекомендации заполняй, только если врач прямо их продиктовал («заключение: …», «рекомендовано …»); не выводи заключение сам из находок.',
@@ -448,6 +508,13 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
     if (!q.length) return false;
     return q.filter((w) => saidSet.has(w)).length / q.length >= 0.75;
   };
+  /** Число принимается, только если оно есть и в диктовке, и в самой цитате; сантиметры можно перевести в мм. */
+  const saidIn = (n: string, quote: string) => {
+    const w = words(quote);
+    const nums = [...w, ...spokenNumbers(w)].filter((x) => /^\d/.test(x) && saidSet.has(x)).map((x) => Number(x.replace(',', '.')));
+    const x = Number(n.replace(',', '.'));
+    return nums.some((q) => q === x || (/(^|[^а-яё])(см|сантиметр)/i.test(quote) && Math.abs(q * 10 - x) < 0.001));
+  };
   const conclusionSaid = /заключени|рекоменд/i.test(dictation);
   const allowed = new Map(fields.map((f) => [f.key, f]));
   const values: Record<string, string> = {};
@@ -455,11 +522,16 @@ export async function fillProtocol(dictation: string, fields: FillField[], lang:
     const f = allowed.get(v.key);
     const raw = String(v.value ?? '').trim();
     if (!f || !raw || !grounded(String(v.quote ?? ''))) continue;
+    const quote = String(v.quote ?? '');
+    if (/не (описан|указан|назван|упомянут)/i.test(raw)) continue;
+    // «Не изменены», «не расширены» — только если в цитате есть отрицание или слова о норме.
+    if (f.options.length && /^не\s/i.test(raw) && !/(^|[^а-яё])(не|нет|без)([^а-яё]|$)|норм|отсутств|неизмен|хорош|правильн/i.test(quote)) continue;
+    // Коэффициенты (FL/AC, HC/AC, CI) — только если врач назвал сам показатель, а не просто число.
+    if (/[A-Z]{2}\/[A-Z]{2}|(^|\s)CI\s/.test(f.label) && !/[a-z]{2}|коэфф|отношен|индекс/i.test(quote)) continue;
     if (/заключени|рекоменд/i.test(f.label) && !conclusionSaid) continue;
     if (f.type === 'numbers') {
-      const n = raw.match(/-?\d+(?:[.,]\d+)?/);
-      // Число должно прозвучать в диктовке — иначе это выдумка.
-      if (n && saidSet.has(n[0].replace('.', ','))) values[v.key] = n[0].replace('.', ',');
+      const n = raw.match(/-?\d+(?:[.,]\d+)?/)?.[0].replace('.', ',');
+      if (n && saidIn(n, String(v.quote ?? ''))) values[v.key] = n;
     } else if (f.type === 'checkbox' && f.options.length) {
       const picked = raw
         .split(/;\s*/)

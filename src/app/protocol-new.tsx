@@ -7,13 +7,18 @@ import { tr } from '@/lib/i18n';
 import { dropDraft, isQueued, loadDraft, saveDraft } from '@/lib/offline';
 import { useApi } from '@/lib/auth';
 import { fmtDate } from '@/lib/format';
-import { EXTRA_GROUP, type Protocol, type ProtocolField, type ProtocolTemplate } from '@/lib/types';
+import { EXTRA_GROUP, type NumberCheck, type Protocol, type ProtocolField, type ProtocolTemplate } from '@/lib/types';
 import { Badge, Button, Card, Chip, ErrorState, Input, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { colors } from '@/ui/theme';
 import { MicButton, useDictation, type VoiceState } from '@/ui/voice';
 
 const CHOICE = new Set(['select', 'select2', 'radio']);
-const TEXTUAL = new Set(['textarea', 'input', 'text', 'mkb', '']);
+const TEXTUAL = new Set(['textarea', 'input', 'text', 'mkb', 'calc', '']);
+/** Вычисляемые поля MyDoc: в приложении заполняются текстом, подсказка задаёт формат. */
+const CALC_HINT: Record<string, string> = {
+  '13': 'дата последних месячных ДД.ММ.ГГГГ, ПДР, срок беременности',
+  '17': 'длина - мм, толщина - мм, ширина - мм, объем - см3',
+};
 
 function FieldEditor({ f, value, onChange, mic }: { f: ProtocolField; value: string; onChange: (v: string) => void; mic?: ReactNode }) {
   if (CHOICE.has(f.type) && f.options.length) {
@@ -57,7 +62,7 @@ function FieldEditor({ f, value, onChange, mic }: { f: ProtocolField; value: str
     );
   }
   const multiline = f.type === 'textarea';
-  const placeholder = f.type === 'mkb' ? 'Код МКБ-10 и диагноз' : f.type === 'date' ? 'ДД.ММ.ГГГГ' : f.type === 'datetime' ? 'ДД.ММ.ГГГГ ЧЧ:ММ' : undefined;
+  const placeholder = f.type === 'mkb' ? 'Код МКБ-10 и диагноз' : f.type === 'date' ? 'ДД.ММ.ГГГГ' : f.type === 'datetime' ? 'ДД.ММ.ГГГГ ЧЧ:ММ' : f.type === 'calc' ? CALC_HINT[f.calc ?? ''] : undefined;
   return (
     <View style={{ gap: 8 }}>
       {mic ? (
@@ -84,6 +89,24 @@ function FieldEditor({ f, value, onChange, mic }: { f: ProtocolField; value: str
   );
 }
 
+/** Спорное число: врач выбирает один из услышанных вариантов или вводит своё в поле выше. */
+function CheckRow({ c, unit, onPick }: { c: NumberCheck; unit?: string; onPick: (v: string) => void }) {
+  const text =
+    c.kind === 'differs' ? 'Распознано по-разному — выберите верное:'
+    : c.kind === 'only_second' ? 'Число расслышано только со второго раза, в протокол не внесено. Внести?'
+    : 'Второе распознавание не подтвердило это число. Верно?';
+  return (
+    <View style={{ gap: 6, backgroundColor: colors.warningSoft, borderRadius: 12, padding: 10 }}>
+      <T variant="small" color={colors.warning}>{text}</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {c.options.map((o) => (
+          <Chip key={o} label={[o, unit].filter(Boolean).join(' ')} onPress={() => onPick(o)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function ProtocolNew() {
   const p = useLocalSearchParams<{ patientId: string; patientName?: string; branchId: string; recordId?: string; editId?: string }>();
   const editing = Boolean(p.editId);
@@ -102,6 +125,12 @@ export default function ProtocolNew() {
   const [filling, setFilling] = useState(false);
   // Числа, которые прозвучали, но не вошли в протокол, — показываем врачу, чтобы ничего не потерялось.
   const [unplaced, setUnplaced] = useState<string[]>([]);
+  // Числа, которые два распознавания услышали по-разному. Снимаются, когда врач выбрал вариант или исправил поле.
+  const [checks, setChecks] = useState<NumberCheck[]>([]);
+  const updateChecks = (t: ProtocolTemplate, next: NumberCheck[]) => {
+    setChecks(next);
+    if (!editing) void saveDraft(`${draftKey(t)}:checks`, next);
+  };
   // Прошлые протоколы пациента — чтобы скопировать данные из предыдущего осмотра по тому же шаблону.
   const card = useApi<{ protocols: Protocol[] }>(editing ? null : `/doctor/patients/${p.patientId}`);
   const draftKey = (t: ProtocolTemplate) => `proto:${p.patientId}:${p.recordId ?? ''}:${t.id}`;
@@ -110,6 +139,9 @@ export default function ProtocolNew() {
     setTpl(t);
     const draft = await loadDraft<string[][]>(draftKey(t));
     setRestored(Boolean(draft));
+    setChecks(draft ? ((await loadDraft<NumberCheck[]>(`${draftKey(t)}:checks`)) ?? []) : []);
+    setUnplaced([]);
+    setVoiceNote(null);
     setValues(draft ?? t.groups.map((g) => g.fields.map((f) => f.value ?? '')));
   };
   const previous = tpl && !editing ? (card.data?.protocols ?? []).find((x) => x.title === tpl.title) : undefined;
@@ -133,7 +165,13 @@ export default function ProtocolNew() {
       return next;
     });
 
-  const onDictated = async (text: string) => {
+  /** Врач сам изменил поле или выбрал вариант — вопрос по этому числу закрыт. */
+  const editValue = (gi: number, fi: number, v: string) => {
+    setValue(gi, fi, v);
+    if (tpl && checks.some((c) => c.key === `${gi}.${fi}`)) updateChecks(tpl, checks.filter((c) => c.key !== `${gi}.${fi}`));
+  };
+
+  const onDictated = async (text: string, alt: string | null) => {
     if (!tpl || !target) return;
     if (target !== 'all') {
       const cur = values[target.gi]?.[target.fi] ?? '';
@@ -154,10 +192,10 @@ export default function ProtocolNew() {
               type: f.type || 'text',
               options: f.options,
               unit: f.unit,
-              template: f.template,
+              template: f.type === 'calc' ? CALC_HINT[f.calc ?? ''] : f.template,
             })),
       );
-      const r = await api<{ values: Record<string, string>; extra?: string; discarded?: string[]; unplaced?: string[] }>('/ai/fill', { method: 'POST', body: { text, fields } });
+      const r = await api<{ values: Record<string, string>; extra?: string; discarded?: string[]; unplaced?: string[]; checks?: NumberCheck[] | null }>('/ai/fill', { method: 'POST', body: { text, alt, fields } });
       const keys = Object.keys(r.values);
       const extraGi = tpl.groups.findIndex((g) => g.name === EXTRA_GROUP);
       setValues((prev) => {
@@ -174,10 +212,19 @@ export default function ProtocolNew() {
         keys.length ? tr('Заполнено полей по диктовке: {0}.', keys.length) : tr('Не удалось разобрать диктовку по полям — попробуйте подробнее.'),
         r.extra ? tr('Сведения без поля в шаблоне — в «Дополнительных данных».') : '',
         r.discarded?.length ? tr('Отсеяно посторонних фраз: {0}.', r.discarded.length) : '',
+        r.checks?.length ? tr('Спорных чисел: {0} — отмечены у полей.', r.checks.length) : '',
+        keys.length && !r.checks ? tr('Сверить числа вторым распознаванием не удалось.') : '',
         keys.length ? tr('Проверьте перед сохранением.') : '',
       ];
       setVoiceNote(parts.filter(Boolean).join(' '));
       setUnplaced(r.unplaced ?? []);
+      // Поля, которых новая диктовка не касалась, сохраняют прежние отметки.
+      const touched = new Set([...keys, ...(r.checks ?? []).map((c) => c.key)]);
+      updateChecks(tpl, [
+        ...checks.filter((c) => !touched.has(c.key)),
+        // Второе распознавание не предлагает заменить то, что врач уже заполнил сам.
+        ...(r.checks ?? []).filter((c) => c.kind !== 'only_second' || !(values[Number(c.key.split('.')[0])]?.[Number(c.key.split('.')[1])] ?? '').trim()),
+      ]);
     } catch (e) {
       setVoiceNote((e as Error).message);
     } finally {
@@ -185,7 +232,7 @@ export default function ProtocolNew() {
       setTarget(null);
     }
   };
-  const dictation = useDictation((text) => void onDictated(text));
+  const dictation = useDictation((text, alt) => void onDictated(text, alt), target === 'all');
   // Незаполненные поля — выводятся в конце протокола, чтобы врач ничего не пропустил.
   const missing = tpl
     ? tpl.groups.flatMap((g, gi) =>
@@ -228,7 +275,10 @@ export default function ProtocolNew() {
         },
         queue: 'protocol',
       });
-      if (!editing) await dropDraft(draftKey(tpl));
+      if (!editing) {
+        await dropDraft(draftKey(tpl));
+        await dropDraft(`${draftKey(tpl)}:checks`);
+      }
       if (isQueued(saved)) {
         setError(tr('Нет интернета: протокол сохранён на устройстве и будет отправлен автоматически.'));
         return;
@@ -291,6 +341,7 @@ export default function ProtocolNew() {
                 </Row>
                 {voiceNote ? <T variant="small" color={colors.primaryDark}>{voiceNote}</T> : null}
                 {dictation.error ? <T variant="small" color={colors.danger}>{dictation.error}</T> : null}
+                {dictation.retry ? <Button title="Отправить запись ещё раз" icon="refresh" variant="secondary" small onPress={dictation.retry} /> : null}
               </Card>
               {previous ? (
                 <Button title={tr('Скопировать из протокола от {0}', fmtDate(previous.date))} icon="files" variant="secondary" small onPress={copyPrevious} />
@@ -299,15 +350,20 @@ export default function ProtocolNew() {
                 g.fields.length ? (
                   <Section key={`${g.num}-${gi}`} title={g.name}>
                     <Card style={{ gap: 14 }}>
-                      {g.fields.map((f, fi) => (
-                        <FieldEditor
-                          key={fi}
-                          f={f}
-                          value={values[gi]?.[fi] ?? ''}
-                          onChange={(v) => setValue(gi, fi, v)}
-                          mic={TEXTUAL.has(f.type) && !(CHOICE.has(f.type) && f.options.length) ? micFor(gi, fi) : undefined}
-                        />
-                      ))}
+                      {g.fields.map((f, fi) => {
+                        const check = checks.find((c) => c.key === `${gi}.${fi}`);
+                        return (
+                          <View key={fi} style={{ gap: 8 }}>
+                            <FieldEditor
+                              f={f}
+                              value={values[gi]?.[fi] ?? ''}
+                              onChange={(v) => editValue(gi, fi, v)}
+                              mic={TEXTUAL.has(f.type) && !(CHOICE.has(f.type) && f.options.length) ? micFor(gi, fi) : undefined}
+                            />
+                            {check ? <CheckRow c={check} unit={f.unit} onPick={(v) => editValue(gi, fi, v)} /> : null}
+                          </View>
+                        );
+                      })}
                     </Card>
                   </Section>
                 ) : null,
@@ -344,6 +400,23 @@ export default function ProtocolNew() {
                       ))}
                     </View>
                     {followDays ? <Input value={followNote} onChangeText={setFollowNote} placeholder="Комментарий для пациента (например: сдать ОАК)" /> : null}
+                  </Card>
+                </Section>
+              ) : null}
+              {checks.length ? (
+                <Section title={tr('Спорные числа: {0}', checks.length)}>
+                  <Card style={{ gap: 14 }}>
+                    <T variant="small">Запись распознана дважды, и эти числа не совпали. Проверьте их по аппарату или записи до сохранения.</T>
+                    {checks.map((c) => {
+                      const [gi, fi] = c.key.split('.').map(Number);
+                      const f = tpl.groups[gi]?.fields[fi];
+                      return f ? (
+                        <View key={c.key} style={{ gap: 6 }}>
+                          <T variant="label">{[tpl.groups[gi].name, f.label].filter(Boolean).join(' · ')}</T>
+                          <CheckRow c={c} unit={f.unit} onPick={(v) => editValue(gi, fi, v)} />
+                        </View>
+                      ) : null;
+                    })}
                   </Card>
                 </Section>
               ) : null}

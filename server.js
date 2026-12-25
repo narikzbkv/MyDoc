@@ -10,6 +10,17 @@ process.env.NODE_ENV = 'production';
 const CLIENT_BUILD_DIR = path.join(process.cwd(), 'dist/client');
 const SERVER_BUILD_DIR = path.join(process.cwd(), 'dist/server');
 
+// Обрыв чужого соединения (OpenAI, MyDoc, телефон) не должен останавливать сервер для всех остальных.
+const NETWORK_ERRORS = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNABORTED']);
+process.on('uncaughtException', (e) => {
+  if (NETWORK_ERRORS.has(e?.code)) {
+    console.error('[net]', e.code, e.message);
+    return;
+  }
+  console.error(e);
+  process.exit(1);
+});
+
 const app = express();
 app.disable('x-powered-by');
 

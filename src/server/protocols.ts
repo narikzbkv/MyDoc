@@ -27,6 +27,8 @@ export interface ProtocolField {
   options: string[];
   unit?: string;
   template?: string;
+  /** Код формулы вычисляемого поля MyDoc (type = calc): 13 — срок по дате последних месячных, 17 — размеры и объём. */
+  calc?: string;
   flags: string;
   value: string;
   suggestions?: string[];
@@ -95,6 +97,44 @@ export function htmlToText(html: string) {
     .trim();
 }
 
+/**
+ * MyDoc дописывает к вариантам поля значение конкретного пациента: «PI - |PI - 1,06». Такой вариант убираем —
+ * иначе показатель одного пациента можно выбрать для другого.
+ */
+function cleanOptions(options: string[]): string[] {
+  const shape = (o: string) => o.replace(/\d+(?:[.,]\d+)?/g, '').replace(/[\s.]+/g, ' ').trim().toLowerCase();
+  const blanks = new Set(options.filter((o) => !/\d/.test(o)).map(shape));
+  return options.filter((o, i) => options.indexOf(o) === i && !(/\d/.test(o) && blanks.has(shape(o))));
+}
+
+/** Измерения и даты в формулировке — данные конкретного пациента, другим их предлагать нельзя. */
+const PATIENT_DATA = /\d+(?:[.,]\d+)?\s*-?\s*(?:мм|см|мл|гр|уд|%|мм рт)|\b[PR]I\b\s*-?\s*\d|беременност[^.\n]*\d|\d{1,2}\.\d{1,2}\.\d{2,4}/i;
+
+/** Поля одного протокола в разных осмотрах могут отличаться: берём последний осмотр и добавляем недостающие. */
+function mergeVersions(versions: ProtocolGroup[][]): ProtocolGroup[] {
+  const out = versions[0].map((g) => ({ ...g, fields: [...g.fields] }));
+  const id = (f: ProtocolField) => `${f.label}|${f.type}`;
+  for (const v of versions.slice(1)) {
+    for (const g of v) {
+      const mine = out.find((x) => x.name === g.name);
+      if (!mine) {
+        out.push({ ...g, num: Math.max(...out.map((x) => x.num)) + 1, fields: [...g.fields] });
+        continue;
+      }
+      // Одинаково подписанных полей (или полей без подписи) в разделе может быть несколько — сравниваем количество.
+      const count = new Map<string, number>();
+      for (const f of mine.fields) count.set(id(f), (count.get(id(f)) ?? 0) + 1);
+      const used = new Map<string, number>();
+      for (const f of g.fields) {
+        const n = (used.get(id(f)) ?? 0) + 1;
+        used.set(id(f), n);
+        if (n > (count.get(id(f)) ?? 0)) mine.fields.push(f);
+      }
+    }
+  }
+  return out;
+}
+
 function parseFields(data: string): ProtocolField[] {
   let parsed: unknown;
   try {
@@ -115,7 +155,8 @@ function parseFields(data: string): ProtocolField[] {
         flags: String(f[4] ?? ''),
         value: type === 'textarea' ? htmlToText(String(f[5] ?? '')) : String(f[5] ?? '').trim(),
       };
-      if (CHOICE_TYPES.has(type)) field.options = raw2.split('|').map((s) => s.trim()).filter(Boolean);
+      if (CHOICE_TYPES.has(type)) field.options = cleanOptions(raw2.split('|').map((s) => s.trim()).filter(Boolean));
+      else if (type === 'calc') field.calc = raw2.trim();
       else if (type === 'numbers') field.unit = raw2.trim();
       else if (type === 'textarea' || type === 'input') field.template = htmlToText(raw2);
       return field;
@@ -159,8 +200,8 @@ export async function rowsToProtocols(rows: SeeingRow[]): Promise<Protocol[]> {
 
 /** Шаблоны извлекаются из существующих протоколов MyDoc: структура, типы полей и варианты сохраняются. */
 export async function templates(): Promise<ProtocolTemplate[]> {
-  const rows = (await getAllCursor<SeeingRow>('/patientseeing', {}, 10 * 60_000, 5)).filter((r) => r.status !== 0);
-  const byTitle = new Map<string, { row: SeeingRow; usage: number; all: SeeingRow[] }>();
+  const rows = (await getAllCursor<SeeingRow>('/patientseeing', {}, 10 * 60_000, 20)).filter((r) => r.status !== 0);
+  const byTitle = new Map<string, { usage: number; all: SeeingRow[] }>();
   for (const r of rows.sort((a, b) => b.create_date - a.create_date)) {
     const title = [...r.details].sort((a, b) => a.group_num - b.group_num)[0]?.group_name.trim();
     if (!title) continue;
@@ -168,7 +209,7 @@ export async function templates(): Promise<ProtocolTemplate[]> {
     if (cur) {
       cur.usage++;
       cur.all.push(r);
-    } else byTitle.set(title, { row: r, usage: 1, all: [r] });
+    } else byTitle.set(title, { usage: 1, all: [r] });
   }
   // Частые формулировки врачей по каждому полю — быстрые подсказки при заполнении.
   const phrases = (all: SeeingRow[], groupName: string, label: string) => {
@@ -178,17 +219,17 @@ export async function templates(): Promise<ProtocolTemplate[]> {
         if (g.name !== groupName) continue;
         for (const f of g.fields) {
           const v = (f.value || '').trim();
-          if (f.label === label && v && v.length <= 160 && v !== (f.template ?? '').trim()) freq.set(v, (freq.get(v) ?? 0) + 1);
+          if (f.label === label && v && v.length <= 160 && v !== (f.template ?? '').trim() && !PATIENT_DATA.test(v)) freq.set(v, (freq.get(v) ?? 0) + 1);
         }
       }
     }
     return Array.from(freq.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => v);
   };
-  const fromMydoc: ProtocolTemplate[] = Array.from(byTitle.entries()).map(([title, { row, usage, all }]) => ({
+  const fromMydoc: ProtocolTemplate[] = Array.from(byTitle.entries()).map(([title, { usage, all }]) => ({
     id: templateId(title),
     title,
     usage,
-    groups: toGroups(row).map((g) => ({
+    groups: mergeVersions(all.map(toGroups)).map((g) => ({
       ...g,
       fields: g.fields.map((f) => ({
         ...f,
@@ -203,7 +244,7 @@ export async function templates(): Promise<ProtocolTemplate[]> {
     id: templateId(t.title),
     title: t.title,
     usage: 0,
-    groups: t.groups.map((g) => ({ ...g, fields: g.fields.map((f) => ({ ...f, value: f.type === 'textarea' ? (f.template ?? '') : '', suggestions: [] })) })),
+    groups: t.groups.map((g) => ({ ...g, fields: g.fields.map((f) => ({ ...f, value: f.type === 'textarea' ? (f.template ?? '') : '', suggestions: f.suggestions ?? [] })) })),
   }));
   return [...fromMydoc, ...builtin].map(withExtraGroup).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 }
@@ -239,7 +280,7 @@ function toPayload(p: Pick<Protocol, 'patientId' | 'doctorId' | 'branchId' | 'gr
         g.fields.map((f) => [
           f.label,
           f.type,
-          CHOICE_TYPES.has(f.type) ? f.options.join('|') : f.type === 'numbers' ? (f.unit ?? '') : (f.template ?? ''),
+          CHOICE_TYPES.has(f.type) ? f.options.join('|') : f.type === 'numbers' ? (f.unit ?? '') : f.type === 'calc' ? (f.calc ?? '') : (f.template ?? ''),
           String(ts),
           f.flags,
           f.type === 'textarea' ? `<p>${f.value.replace(/\n/g, '</p>\n<p>')}</p>` : f.value,

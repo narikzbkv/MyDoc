@@ -42,8 +42,8 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
-/** Запросы, которые нельзя кэшировать или ставить в очередь (вход, счётчики). */
-const NO_CACHE = /^\/(auth|health)|count=1/;
+/** Запросы, которые нельзя кэшировать или ставить в очередь (вход, счётчики, текст диктовки врача). */
+const NO_CACHE = /^\/(auth|health|ai\/transcribe)|count=1/;
 
 export async function api<T>(
   path: string,

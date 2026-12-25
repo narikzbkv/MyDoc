@@ -2,7 +2,7 @@ import { type RecordingOptions, RecordingPresets, requestRecordingPermissionsAsy
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { apiUpload } from '@/lib/api';
+import { api, ApiError, apiUpload } from '@/lib/api';
 import { getLang, tr } from '@/lib/i18n';
 
 import { Icon } from './icons';
@@ -18,14 +18,35 @@ const SPEECH: RecordingOptions = {
   web: { mimeType: 'audio/webm', bitsPerSecond: 48_000 },
 };
 
-/** Диктовка: запись с микрофона → распознавание на сервере → текст. Аудио нигде не хранится. */
-export function useDictation(onText: (text: string) => void) {
+/** Ждёт результат фонового распознавания. Краткая потеря связи не страшна: запись уже на сервере. */
+async function waitForText(job: string): Promise<{ text: string; alt: string | null }> {
+  for (let offline = 0; ; ) {
+    await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const r = await api<{ done: boolean; text: string; alt: string | null }>(`/ai/transcribe?job=${encodeURIComponent(job)}`);
+      if (r.done) return r;
+      offline = 0;
+    } catch (e) {
+      // status 0 — нет сети; ждём до двух минут, остальные ошибки показываем сразу.
+      if (!(e instanceof ApiError) || e.status !== 0 || ++offline > 48) throw e;
+    }
+  }
+}
+
+/**
+ * Диктовка: запись с микрофона → распознавание на сервере → текст. На сервере аудио не хранится.
+ * verify — распознать дважды: onText получит второй вариант (alt) для сверки чисел.
+ */
+export function useDictation(onText: (text: string, alt: string | null) => void, verify = false) {
   const recorder = useAudioRecorder(SPEECH);
   const [state, setState] = useState<VoiceState>('idle');
   const [error, setError] = useState<string | null>(null);
+  // Запись, которую не удалось распознать: её можно отправить ещё раз, не диктуя заново.
+  const [failed, setFailed] = useState<{ uri: string; verify: boolean } | null>(null);
 
   const start = async () => {
     setError(null);
+    setFailed(null);
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
@@ -49,6 +70,18 @@ export function useDictation(onText: (text: string) => void) {
       await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
       const uri = recorder.uri;
       if (!uri) throw new Error(tr('Запись пустая'));
+      await send(uri, verify);
+    } catch (e) {
+      setError((e as Error).message || tr('Речь не распознана — попробуйте ещё раз'));
+      setState('idle');
+    }
+  };
+
+  const send = async (uri: string, twice: boolean) => {
+    setState('busy');
+    setError(null);
+    setFailed(null);
+    try {
       const form = new FormData();
       if (Platform.OS === 'web') {
         const blob = await (await fetch(uri)).blob();
@@ -58,16 +91,20 @@ export function useDictation(onText: (text: string) => void) {
         form.append('file', { uri, name: 'voice.m4a', type: 'audio/m4a' } as unknown as Blob);
       }
       form.append('lang', getLang());
-      const r = await apiUpload<{ text: string }>('/ai/transcribe', form);
-      onText(r.text);
+      form.append('background', '1');
+      if (twice) form.append('verify', '1');
+      const { job } = await apiUpload<{ job: string }>('/ai/transcribe', form);
+      const r = await waitForText(job);
+      onText(r.text, r.alt);
     } catch (e) {
+      setFailed({ uri, verify: twice });
       setError((e as Error).message || tr('Речь не распознана — попробуйте ещё раз'));
     } finally {
       setState('idle');
     }
   };
 
-  return { state, error, start, stop, toggle: () => (state === 'rec' ? stop() : state === 'idle' ? start() : undefined) };
+  return { state, error, start, stop, retry: failed && state === 'idle' ? () => void send(failed.uri, failed.verify) : null, toggle: () => (state === 'rec' ? stop() : state === 'idle' ? start() : undefined) };
 }
 
 /** Круглая кнопка микрофона с пульсацией во время записи. */
