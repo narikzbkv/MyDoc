@@ -95,3 +95,15 @@ export interface FinanceBranch {
   payments: { id: number; date: string; amount: number; method: string; type: string; cancelled: boolean; recordId: number; hasCheck: boolean }[];
   checks?: { id: number; number: string; date: string; amount: number; refund: boolean; url: string }[];
 }
+
+/**
+ * Поле, куда пишется заключение по исследованию («УЗ признаки», «Заключение»). Диагноз, рекомендации, аппарат,
+ * срок беременности и пороки развития сюда не относятся. null — в шаблоне такого поля нет.
+ */
+export function conclusionField(groups: ProtocolGroup[]): { gi: number; fi: number } | null {
+  const all = groups.flatMap((g, gi) => g.fields.map((f, fi) => ({ gi, fi, group: g.name.trim(), label: f.label.trim(), type: f.type })))
+    .filter((x) => !['numbers', 'date', 'datetime', 'mkb', 'calc'].includes(x.type));
+  const signs = /^(у[зх][\s-]*)?признаки$/i;
+  const hit = all.find((x) => signs.test(x.label)) ?? all.find((x) => /^заключение$/i.test(x.label) || (!x.label && (/^заключение/i.test(x.group) || signs.test(x.group))));
+  return hit ? { gi: hit.gi, fi: hit.fi } : null;
+}

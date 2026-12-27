@@ -31,3 +31,5 @@ services:
         sync: false
       - key: DEMO_PATIENT_LOGINS
         sync: false
+      - key: VOICE_API_KEYS
+        sync: false

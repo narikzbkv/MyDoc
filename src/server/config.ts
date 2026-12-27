@@ -37,6 +37,15 @@ export const config = {
   /** Регистрация новых пациентов из приложения (POST /patients). */
   allowRegistration: process.env.ALLOW_REGISTRATION !== '0',
   dataDir: process.env.DATA_DIR || 'data',
+  /** Ключи внешних МИС для API голосового ввода (/api/v1/voice). Формат: «клиент:ключ,…». Пусто — API выключен. */
+  voiceApiKeys: new Map(
+    (process.env.VOICE_API_KEYS || '')
+      .split(',')
+      .map((x) => x.trim().split(':'))
+      .filter((x) => x.length === 2 && x[0] && x[1].length >= 24) as [string, string][],
+  ),
+  /** Домены страниц МИС, которым разрешено обращаться к API голосового ввода из браузера. */
+  voiceApiOrigins: (process.env.VOICE_API_ORIGINS || 'https://app.my-doc.kz').split(',').map((x) => x.trim()).filter(Boolean),
   /** Часовой пояс MyDoc: Asia/Almaty (UTC+5), без смещения в строках. */
   tzOffsetSec: 5 * 3600,
 };

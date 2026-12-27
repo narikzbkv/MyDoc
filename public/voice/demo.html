@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Голосовой ввод: проверка на бланке брюшной полости</title>
+<style>
+body{font:15px/1.45 system-ui,"Segoe UI",sans-serif;max-width:900px;margin:0 auto;padding:16px;color:#1d2b45}
+table{border-collapse:collapse;width:100%;margin:6px 0 12px}td{border:1px solid #cfd6e4;padding:6px 8px;width:50%;vertical-align:top}
+h1{font-size:20px}h3{font-size:15px;margin:18px 0 4px}label{display:block;margin:8px 0}input[type=password]{width:100%;max-width:420px;padding:7px}
+textarea{width:100%;min-height:80px;box-sizing:border-box;padding:7px}#voice{position:sticky;top:0;z-index:2;margin:12px 0}
+</style>
+</head>
+<body>
+<h1>Голосовой ввод: проверка на бланке брюшной полости</h1>
+<p>Копия разметки бланка МИС без данных пациентов. Ничего не сохраняет. Ключ API нужен только здесь, для проверки: на рабочей странице токен выдаёт сервер МИС.</p>
+<label>Ключ API <input type="password" id="key" autocomplete="off"></label>
+<div id="voice"></div>
+<details><summary>Проверить без микрофона</summary>
+<label>Аудиофайл <input type="file" id="file" accept="audio/*,video/mp4"></label>
+<label>или текст диктовки <textarea id="text"></textarea></label>
+<button type="button" id="send">Заполнить</button> <span id="note" role="status"></span></details>
+<h3>ПРОТОКОЛ УЛЬТРАЗВУКОВОГО ИССЛЕДОВАНИЯ ОРГАНОВ БРЮШНОЙ ПОЛОСТИ</h3>
+<div class="elementbody" data-eltype="select2" data-elmid="1767520984"><b>Визуализация</b> <select name="val_input" class="v_data"><option value="удовлетворительная">удовлетворительная</option><option value="затруднена за счет повышенной пневматизации петель кишечника.">затруднена за счет повышенной пневматизации петель кишечника.</option></select></div>
+<h3>ПЕЧЕНЬ</h3>
+<div class="elementbody" data-eltype="table" data-elmid="1790091091"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Правая доля</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="M2D_PRAV_DOLYA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Косой вертикальный размер</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="M2D_KVR" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Левая доля</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="M2D_LEVAYA_DOLYA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="3" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Кранио-каудальный размер</td><td contenteditable="true" data-r="3" data-c="1" data-td_devconst="M2D_KKR" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="4" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Хвостатая доля печени</td><td contenteditable="true" data-r="4" data-c="1" data-td_devconst="" data-direction="">норма.</td></tr>
+<tr><td contenteditable="true" data-r="5" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Контуры</td><td contenteditable="true" data-r="5" data-c="1" data-td_devconst="" data-direction="">четкие, ровные.</td></tr>
+<tr><td contenteditable="true" data-r="6" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Углы</td><td contenteditable="true" data-r="6" data-c="1" data-td_devconst="" data-direction="">острые.</td></tr>
+<tr><td contenteditable="true" data-r="7" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Эхогенность</td><td contenteditable="true" data-r="7" data-c="1" data-td_devconst="" data-direction="">обычная. повышена. понижена.</td></tr>
+</tbody></table></div></div>
+<div class="elementbody" data-eltype="table" data-elmid="1790138801"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Эхоструктура</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">диффузно-неоднородная за счет участков повышенной эхогенностиоднородная</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Очаговые изменения</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="" data-direction="">в сегменте печени виз-ся округлое эхогенное образование с четким ровным контуром однородной структуры размером ммне обнаружены</td></tr>
+</tbody></table></div></div>
+<div class="elementbody" data-eltype="table" data-elmid="1790091295"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Сосудистый рисунок</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">не изменен.</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Диаметр воротной вены</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="M2D_PECHEN_DIAM_VOROTNOY_V" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Холедох</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="M2D_HOLEDOH" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="3" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Печеночные вены</td><td contenteditable="true" data-r="3" data-c="1" data-td_devconst="M2D_PECHECHN_VENY" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="4" data-c="0" data-td_devconst="" data-direction="">При проведении ЦДК кровоток в печеночных венах</td><td contenteditable="true" data-r="4" data-c="1" data-td_devconst="" data-direction="">не изменен.</td></tr>
+<tr><td contenteditable="true" data-r="5" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Желчные протоки</td><td contenteditable="true" data-r="5" data-c="1" data-td_devconst="" data-direction="">не расширены.</td></tr>
+<tr><td contenteditable="true" data-r="6" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Нижняя полая вена</td><td contenteditable="true" data-r="6" data-c="1" data-td_devconst="M2D_NPV" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="7" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Брюшной отдел аорты</td><td contenteditable="true" data-r="7" data-c="1" data-td_devconst="M2D_BRYUSH_OT_AORTY" data-direction="before">мм.</td></tr>
+</tbody></table></div></div>
+<h3>Желчный пузырь</h3>
+<div class="elementbody" data-eltype="table" data-elmid="1790091489"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Визуализируется</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">не визуализируется. сокращен после приема пищи. оперативно удалён.</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Расположен</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="" data-direction="">в типичном месте.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Форма</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="" data-direction="">правильная. веретенообразная. округлая. неправильная - в нижней средней трети в области перешейка визуализируется перегородочная структура (лабильный перегиб).</td></tr>
+<tr><td contenteditable="true" data-r="3" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Размеры</td><td contenteditable="true" data-r="3" data-c="1" data-td_devconst="" data-direction=""></td></tr>
+<tr><td contenteditable="true" data-r="4" data-c="0" data-td_devconst="" data-direction="">Длина</td><td contenteditable="true" data-r="4" data-c="1" data-td_devconst="M2D_ZHELCHNYJ_PUZYR_DLINA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="5" data-c="0" data-td_devconst="" data-direction="">Ширина</td><td contenteditable="true" data-r="5" data-c="1" data-td_devconst="M2D_ZHELCHNYJ_PUZYR_SHIRINA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="6" data-c="0" data-td_devconst="" data-direction="">Толщина стенки</td><td contenteditable="true" data-r="6" data-c="1" data-td_devconst="M2D_ZHELCHNYJ_PUZYR_STENKA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="7" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Контуры</td><td contenteditable="true" data-r="7" data-c="1" data-td_devconst="" data-direction="">четкие, ровные.</td></tr>
+</tbody></table></div></div>
+<div class="elementbody" data-eltype="table" data-elmid="1790138887"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Содержимое полости</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">анэхогенноебилиарный осадокв большом количество билиарной взвеси.По передней стенке жп виз-ся мелкое гиперэхогенное образование, овоидной формы, фиксированное к стенке желчного пузыря, без акустической тени, неподвижное при перемене положения тела, д.= мм, прилегающий участок стенки желчного пузыря не изменен.В просвете ЖП виз-ся гиперэхогенное образование, с четкими ровными контурами, акустической тенью д.= мм</td></tr>
+</tbody></table></div></div>
+<h3>ПОДЖЕЛУДОЧНАЯ ЖЕЛЕЗА</h3>
+<div class="elementbody" data-eltype="table" data-elmid="1790134952"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Расположена</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">в типичном месте.</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Форма</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="" data-direction="">правильная.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Контуры</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="" data-direction="">четкие, ровные.</td></tr>
+<tr><td contenteditable="true" data-r="3" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Размеры</td><td contenteditable="true" data-r="3" data-c="1" data-td_devconst="" data-direction=""></td></tr>
+<tr><td contenteditable="true" data-r="4" data-c="0" data-td_devconst="" data-direction="">Головка</td><td contenteditable="true" data-r="4" data-c="1" data-td_devconst="M2D_PODZHEL_ZHELEZA_GOLOVA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="5" data-c="0" data-td_devconst="" data-direction="">Тело</td><td contenteditable="true" data-r="5" data-c="1" data-td_devconst="M2D_PODZHEL_ZHELEZA_TELO" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="6" data-c="0" data-td_devconst="" data-direction="">Хвост</td><td contenteditable="true" data-r="6" data-c="1" data-td_devconst="M2D_PODZHEL_ZHELEZA_HVOST" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="7" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Вирсунгов протов</td><td contenteditable="true" data-r="7" data-c="1" data-td_devconst="M2D_PODZHEL_ZHELEZA_PROTOK" data-direction="before">мм. не расширен.</td></tr>
+<tr><td contenteditable="true" data-r="8" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Эхогенность</td><td contenteditable="true" data-r="8" data-c="1" data-td_devconst="" data-direction="">обычная. повышена. понижена.</td></tr>
+<tr><td contenteditable="true" data-r="9" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Эхоструктура</td><td contenteditable="true" data-r="9" data-c="1" data-td_devconst="" data-direction="">однородная.</td></tr>
+</tbody></table></div></div>
+<h3>СЕЛЕЗЕНКА</h3>
+<div class="elementbody" data-eltype="table" data-elmid="1790135277"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Расположена</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">в типичном месте.</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Форма</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="" data-direction="">правильная.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Размеры</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="" data-direction=""></td></tr>
+<tr><td contenteditable="true" data-r="3" data-c="0" data-td_devconst="" data-direction="">Длина</td><td contenteditable="true" data-r="3" data-c="1" data-td_devconst="M2D_SELEZENKA_DLINA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="4" data-c="0" data-td_devconst="" data-direction="">Ширина</td><td contenteditable="true" data-r="4" data-c="1" data-td_devconst="M2D_SELEZENKA_SHIRINA" data-direction="before">мм.</td></tr>
+<tr><td contenteditable="true" data-r="5" data-c="0" data-td_devconst="" data-direction="">Площадь</td><td contenteditable="true" data-r="5" data-c="1" data-td_devconst="" data-direction="">см2.</td></tr>
+<tr><td contenteditable="true" data-r="6" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Контуры</td><td contenteditable="true" data-r="6" data-c="1" data-td_devconst="" data-direction="">четкие, ровные.</td></tr>
+<tr><td contenteditable="true" data-r="7" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Эхоструктура</td><td contenteditable="true" data-r="7" data-c="1" data-td_devconst="" data-direction="">однородная.</td></tr>
+<tr><td contenteditable="true" data-r="8" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Селезеночная вена</td><td contenteditable="true" data-r="8" data-c="1" data-td_devconst="M2D_SELEZN_VENA" data-direction="before">мм.</td></tr>
+</tbody></table></div></div>
+<div class="elementbody" data-eltype="table" data-elmid="1790136069"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Наличие свободной жидкости в отлогих карманах брюшной полости</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">не определяется.</td></tr>
+</tbody></table></div></div>
+<h3>ЗАКЛЮЧЕНИЕ</h3>
+<div class="elementbody" data-eltype="table" data-elmid="1790138727"><div class="live-table"><table class="live-table__table"><tbody>
+<tr><td contenteditable="true" data-r="0" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">УЗ признаки</td><td contenteditable="true" data-r="0" data-c="1" data-td_devconst="" data-direction="">без эхоструктурных изменений органов гепатопанкреатической системы.диффузных изменений печени (соответствует жировому гепатозу)диффузных изменений поджелудочной железы (соответствует липоматозу)лабильного перегиба желчного пузырябилиарного осадка в желчном пузыреповышенного метеоризма кишечникахолелитиазахолецистолитиаза</td></tr>
+<tr><td contenteditable="true" data-r="1" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">Рекомендовано</td><td contenteditable="true" data-r="1" data-c="1" data-td_devconst="" data-direction="">консультация гастроэнтеролога. консультация детского гастроэнтеролога.</td></tr>
+<tr><td contenteditable="true" data-r="2" data-c="0" style=font-weight:bold data-td_devconst="" data-direction="">УЗИ ПРОВОДИТСЯ НА АППАРАТЕ ЭКСПЕРТНОГО КЛАССА</td><td contenteditable="true" data-r="2" data-c="1" data-td_devconst="" data-direction="">Voluson E8</td></tr>
+</tbody></table></div></div>
+<h3>Уважаемые пациенты! Данные исследования не являются диагнозом. Интерпретацию результатов исследования и назначения проводит Ваш лечащий врач.</h3>
+<script src="mydoc-voice.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, init) => {
+    const r = await fetch('/api/v1/voice' + path, { ...init, headers: { 'X-Api-Key': $('key').value.trim(), ...(init || {}).headers } });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    return j.data;
+  };
+  const voice = MyDocVoice.init({ mount: '#voice', getToken: async () => (await api('/token', { method: 'POST' })).token });
+  $('send').onclick = async () => {
+    $('note').textContent = 'Обрабатываем…';
+    try {
+      const file = $('file').files[0];
+      let result;
+      if (file) {
+        const form = new FormData();
+        form.append('file', file);
+        const { job } = await api('/abdomen', { method: 'POST', body: form });
+        for (;;) {
+          await new Promise((ok) => setTimeout(ok, 2000));
+          const s = await api('/jobs/' + job);
+          if (s.status === 'done') { result = s.result; break; }
+        }
+      } else result = await api('/abdomen/fill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: $('text').value }) });
+      voice.apply(result);
+      $('note').textContent = '';
+    } catch (e) { $('note').textContent = e.message; }
+  };
+</script>
+</body>
+</html>

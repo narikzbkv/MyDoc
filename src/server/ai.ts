@@ -255,6 +255,8 @@ export interface NumberCheck {
 export interface FillResult {
   /** Значения полей: key → значение. */
   values: Record<string, string>;
+  /** Поля, где вариант шаблона заметно подробнее слов врача: ключ → что врач сказал. */
+  wording: Record<string, string>;
   /** Медицинские сведения, для которых в шаблоне нет поля, — для раздела «Дополнительные данные». */
   extra: string;
   /** Посторонние фразы, которые не вошли в протокол (команды пациенту, разговоры). */
@@ -389,6 +391,44 @@ function fillBlanks(value: string, quote: string): string {
   if (!blank.test(value)) return value;
   const nums = quote.replace(/(\d)\.(\d)/g, '$1,$2').match(/\d+(?:,\d+)?/g) ?? [];
   return nums.length === 1 ? value.replace(blank, (_m, p: string) => `${p} ${nums[0]} мм`) : value;
+}
+
+/** Основы значимых слов: «контурами» и «контуры» — одно и то же. */
+const stems = (s: string) => (s.toLowerCase().replace(/ё/g, 'е').match(/[а-яa-z]{4,}/g) ?? []).map((w) => w.slice(0, 5).replace(/[аеиоуыьэюяй]+$/, ''));
+
+/** Доля слов фразы, которые прозвучали у врача. */
+const voicedShare = (phrase: string, heard: Set<string>) => {
+  const w = stems(phrase);
+  return w.length ? w.filter((x) => heard.has(x)).length / w.length : 1;
+};
+
+/** Предложения диктовки, которых касается цитата, и следующее за ними: врач часто договаривает признак отдельно. */
+function around(dictation: string, quote: string): string {
+  const parts = dictation.split(/(?<=[.!?…])\s+|\n+/);
+  const q = new Set(stems(quote));
+  if (!q.size) return quote;
+  const shares = parts.map((x) => stems(x).filter((w) => q.has(w)).length);
+  const best = Math.max(...shares);
+  return best ? [quote, ...parts.filter((_, i) => shares[i] === best || (i > 0 && shares[i - 1] === best))].join(' ') : quote;
+}
+
+/**
+ * Вариант шаблона нередко содержит больше, чем сказал врач: «диффузных изменений печени (соответствует жировому
+ * гепатозу)», «четкие, ровные.». Несказанные скобки и части через запятую убираем: программа не дописывает
+ * диагнозы и признаки. Если не прозвучало ничего (врач сказал синонимом) — вариант остаётся целиком.
+ */
+function trimUnsaid(value: string, heard: Set<string>): string {
+  const noBrackets = value.replace(/\s*\(([^()]*)\)/g, (m, x: string) => (voicedShare(x, heard) >= 0.5 ? m : ''));
+  const parts = noBrackets.split(/,\s+/);
+  // Слова из начала фразы («стенка желчного пузыря») в следующих частях не считаются: они ничего не подтверждают.
+  const subject = new Set(stems(parts[0]));
+  const said = parts.map((x, i) => {
+    const own = stems(x).filter((w) => !i || !subject.has(w));
+    return !own.length || own.filter((w) => heard.has(w)).length / own.length >= 0.5;
+  });
+  if (parts.length < 2 || !parts.some((x, i) => said[i] && stems(x).length)) return noBrackets.trim();
+  // Развёрнутое начало называет саму находку («в просвете ЖП виз-ся гиперэхогенное образование») — без него остаток бессмыслен.
+  return parts.filter((x, i) => said[i] || /\d/.test(x) || (i === 0 && stems(x).length > 2)).join(', ').trim();
 }
 
 /** Значение совпадает с вариантом шаблона (в т. ч. вариант с пропусками, куда вставлены продиктованные цифры). */
@@ -553,6 +593,14 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
   const values: Record<string, string> = {};
   // Врач это сказал, но значение не прошло проверку: молча не теряем, а показываем врачу.
   const rejected = new Map<string, string>();
+  const wording: Record<string, string> = {};
+  /** Готовый вариант шаблона → только то, что сказал врач; заметно более подробная формулировка помечается. */
+  const faithful = (key: string, option: string, quote: string) => {
+    const heard = new Set(stems(around(dictation, quote)));
+    const text = trimUnsaid(option, heard);
+    if (stems(text).length >= 5 && voicedShare(text, heard) < 0.5) wording[key] = quote.trim().slice(0, 200);
+    return text;
+  };
   const reject = (f: FillField, quote: string) => rejected.set(f.key, `${f.label}: «${quote.trim().slice(0, 120)}»`);
   for (const v of out.values ?? []) {
     const f = allowed.get(v.key);
@@ -579,7 +627,7 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
         .split(/;\s*/)
         .map((x) => matchOption(x, f.options))
         .filter((x): x is string => Boolean(x))
-        .map((x) => fillBlanks(x, String(v.quote ?? '')));
+        .map((x) => faithful(v.key, fillBlanks(x, quote), quote));
       if (picked.length) values[v.key] = picked.join(', ');
       else reject(f, quote);
     } else if (/[a-z][а-яё]|[а-яё][a-z]/i.test(raw)) {
@@ -587,7 +635,8 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
       const spoken = f.options.find((o) => norm(String(v.quote ?? '')).includes(norm(o)));
       if (spoken) values[v.key] = spoken.trim();
     } else {
-      values[v.key] = fillBlanks(raw, String(v.quote ?? '')).slice(0, 1000);
+      const text = fillBlanks(raw, quote);
+      values[v.key] = (matchOption(raw, f.options) ? faithful(v.key, text, quote) : text).slice(0, 1000);
     }
   }
   const extra = (out.extra ?? [])
@@ -597,6 +646,7 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
     .slice(0, 8000);
   return {
     values,
+    wording,
     extra,
     unplaced: [
       ...[...rejected].filter(([k]) => !(k in values)).map(([, x]) => x),
@@ -605,4 +655,81 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
     discarded: (out.discarded ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20),
     missing: fields.filter((f) => !(f.key in values)).map((f) => f.key),
   };
+}
+
+// ───────────────────────── Заключение по данным протокола ─────────────────────────
+
+export interface Conclusion {
+  text: string;
+  /** key полей, на которых основано заключение. */
+  basis: string[];
+}
+
+/**
+ * Черновик заключения по заполненным полям. Это предложение врачу, а не диагноз: каждое утверждение обязано
+ * ссылаться на заполненные поля, а числа — присутствовать в них; остальное отбрасывается.
+ */
+export async function concludeProtocol(
+  title: string,
+  fields: { key: string; label: string; value: string; unit?: string }[],
+  target: { label: string; type: string; options: string[] },
+  lang: string,
+): Promise<Conclusion | null> {
+  const filled = fields.filter((f) => f.value.trim());
+  if (!filled.length) return null;
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['statements'],
+    properties: {
+      statements: {
+        type: 'array',
+        maxItems: 12,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['basis', 'text'],
+          properties: {
+            basis: { type: 'array', items: { type: 'string' }, description: 'key полей, из которых следует утверждение' },
+            text: { type: 'string', description: 'Одно утверждение заключения, без точки в конце' },
+          },
+        },
+      },
+    },
+  };
+  const sys = [
+    `Ты помогаешь врачу: составь черновик заключения по данным протокола. Пиши на ${LANG_NAME[lang] ?? 'русском'} языке, медицинским стилем, кратко. Врач проверит и исправит текст.`,
+    'ТОЛЬКО ДАННЫЕ. Используй лишь то, что записано в полях. Для каждого утверждения перечисли в basis key полей, из которых оно следует. Не додумывай находки, причины, стадии и прогноз.',
+    'ОТКЛОНЕНИЯ. Перечисли все описанные отклонения, начиная с самых значимых: каждое отклонение — отдельное утверждение, без повторов. Не пересказывай нормальные признаки по одному.',
+    'НЕ СТАВЬ ДИАГНОЗ. Формулируй как находку исследования («диффузных изменений печени», «перегиба желчного пузыря»), а не как болезнь. Название болезни допустимо, только если оно прямо записано в полях или является общепринятым названием самой находки (камни желчного пузыря — «холелитиаза»).',
+    'РАЗМЕРЫ. Возраст и нормы пациента тебе неизвестны: не называй размер, кровоток или индекс увеличенным, расширенным, уменьшенным, нормальным или неизмененным, если это не записано в полях словами. Числа приводи, только когда они уточняют находку, и точно как в поле.',
+    'НОРМА. Если отклонений нет, напиши одно утверждение, что изменений не выявлено, и назови только описанные органы. Об органах, которых в данных нет, не пиши ничего. Одних размеров без описания структуры недостаточно, чтобы написать «без изменений». Если данных для заключения мало, верни пустой список.',
+    'Рекомендации, лечение и назначения не пиши.',
+    target.options.length ? `ВАРИАНТЫ. Если находка совпадает с вариантом шаблона, скопируй его дословно; находки без подходящего варианта напиши своими словами в той же форме. Варианты: ${target.options.join(' / ')}` : '',
+    /признак/i.test(target.label) ? `Текст продолжает подпись «${target.label}:», поэтому пиши в родительном падеже: «диффузных изменений печени», «свободной жидкости в полости малого таза».` : '',
+  ].filter(Boolean).join('\n');
+  const data = [`Протокол: ${title}`, '', 'key | поле | значение', ...filled.map((f) => `${f.key} | ${f.label} | ${f.value.trim()}${f.unit ? ` ${f.unit}` : ''}`)].join('\n');
+  const out = await completeJson<{ statements: { basis: string[]; text: string }[] }>(
+    [{ role: 'system', content: sys }, { role: 'user', content: data.slice(0, 60000) }],
+    schema,
+    'protocol_conclusion',
+    FILL_MODEL(),
+  );
+  const known = new Map(filled.map((f) => [f.key, f]));
+  const numbers = (x: string) => (x.replace(/(\d)\.(\d)/g, '$1,$2').match(/\d+(?:,\d+)?/g) ?? []);
+  const kept = (out.statements ?? []).flatMap((st) => {
+    const basis = (st.basis ?? []).filter((k) => known.has(k));
+    // Диагноз-пояснение из варианта шаблона («соответствует жировому гепатозу») добавляет только врач.
+    const text = String(st.text ?? '').replace(/\s*\(соответствует[^()]*\)/gi, '').trim().replace(/[.;,]+$/, '');
+    if (!text || !basis.length) return [];
+    // Оценка («не изменен», «расширен», «соответствует») по одним цифрам: норм пациента программа не знает — такое решает врач.
+    const judged = /норм|не измен|без .*измен|измен[её]н|расшир|увелич|уменьш|утолщ|истонч|повыш|пониж|нарушен|соответств|в пределах/i.test(text);
+    if (judged && basis.every((k) => /^[\d\s.,/×x*-]+$/.test(known.get(k)!.value.trim()))) return [];
+    const said = new Set(basis.flatMap((k) => numbers(`${known.get(k)!.label} ${known.get(k)!.value}`)));
+    return numbers(text).every((n) => said.has(n)) ? [{ text, basis }] : [];
+  });
+  if (!kept.length) return null;
+  const list = target.type === 'checkbox' || /признак/i.test(target.label);
+  const text = list ? kept.map((x) => x.text).join(', ') : `${kept.map((x) => x.text[0].toUpperCase() + x.text.slice(1)).join('. ')}.`;
+  return { text: text.slice(0, 4000), basis: [...new Set(kept.flatMap((x) => x.basis))] };
 }
