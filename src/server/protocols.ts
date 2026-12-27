@@ -6,6 +6,7 @@ import { almaty } from './appointments';
 import { BUILTIN_TEMPLATES } from './builtin-templates';
 import { all, now, one, run } from './db';
 import { branchMap, userMap } from './directory';
+import { MIS_TEMPLATES } from './mis-templates';
 import { getAllCursor } from './mydoc';
 import { phpSerialize, phpUnserialize } from './php';
 
@@ -53,7 +54,8 @@ export interface Protocol {
   media?: ProtocolMedia[];
 }
 
-export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
+/** mark — пометка версии бланка в МИС («++ (новый)»): у одного названия бывает несколько версий. */
+export interface ProtocolTemplate { id: string; title: string; mark?: string; groups: ProtocolGroup[]; usage: number }
 
 const CHOICE_TYPES = new Set(['select', 'select2', 'radio', 'checkbox']);
 
@@ -240,13 +242,20 @@ export async function templates(): Promise<ProtocolTemplate[]> {
   }));
   // Встроенные шаблоны клиники — если такого шаблона ещё нет среди осмотров MyDoc.
   const known = new Set(fromMydoc.map((t) => t.title.toLowerCase()));
+  const blank = (groups: ProtocolGroup[]) =>
+    groups.map((g) => ({ ...g, fields: g.fields.map((f) => ({ ...f, value: f.type === 'textarea' ? (f.template ?? '') : '', suggestions: f.suggestions ?? [] })) }));
   const builtin: ProtocolTemplate[] = BUILTIN_TEMPLATES.filter((t) => !known.has(t.title.toLowerCase())).map((t) => ({
     id: templateId(t.title),
     title: t.title,
+    mark: t.mark,
     usage: 0,
-    groups: t.groups.map((g) => ({ ...g, fields: g.fields.map((f) => ({ ...f, value: f.type === 'textarea' ? (f.template ?? '') : '', suggestions: f.suggestions ?? [] })) })),
+    groups: blank(t.groups),
   }));
-  return [...fromMydoc, ...builtin].map(withExtraGroup).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+  // Версии одного бланка идут подряд, новые (с большим номером в МИС) — первыми.
+  const mis: ProtocolTemplate[] = [...MIS_TEMPLATES]
+    .sort((a, b) => b.id - a.id)
+    .map((t) => ({ id: `mis-${t.id}`, title: t.title, mark: t.mark, usage: 0, groups: blank(t.groups) }));
+  return [...fromMydoc, ...builtin, ...mis].map(withExtraGroup).sort((a, b) => a.title.localeCompare(b.title, 'ru', { sensitivity: 'base' }));
 }
 
 const templateId = (title: string) => crypto.createHash('sha1').update(title).digest('hex').slice(0, 12);

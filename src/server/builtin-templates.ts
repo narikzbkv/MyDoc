@@ -652,11 +652,12 @@ const ECHO: ProtocolGroup[] = [
   { num: 12, name: DISCLAIMER, fields: [] },
 ];
 
-export const BUILTIN_TEMPLATES: { title: string; groups: ProtocolGroup[] }[] = [
-  { title: ABDOMEN_TITLE, groups: ABDOMEN },
-  { title: PELVIS_TITLE, groups: PELVIS },
-  { title: DOPPLER_TITLE, groups: DOPPLER },
-  { title: SCREENING_TITLE, groups: SCREENING },
-  { title: CERVIX_TITLE, groups: CERVIX },
-  { title: ECHO_TITLE, groups: ECHO },
+/** mark — пометка той же версии бланка в списке МИС. */
+export const BUILTIN_TEMPLATES: { title: string; mark: string; groups: ProtocolGroup[] }[] = [
+  { title: ABDOMEN_TITLE, mark: '++ (новый)', groups: ABDOMEN },
+  { title: PELVIS_TITLE, mark: '++ (новый)', groups: PELVIS },
+  { title: DOPPLER_TITLE, mark: '++ (новый)', groups: DOPPLER },
+  { title: SCREENING_TITLE, mark: '++ (новый)', groups: SCREENING },
+  { title: CERVIX_TITLE, mark: '++ (новый)', groups: CERVIX },
+  { title: ECHO_TITLE, mark: '+ (новый)', groups: ECHO },
 ];

@@ -87,3 +87,11 @@ export const initials = (fio: string) =>
     .map((s) => s[0] ?? '')
     .join('')
     .toUpperCase();
+
+const plain = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
+
+/** Поиск по словам: каждое слово запроса должно встретиться в тексте, порядок не важен. */
+export function matches(text: string, query: string) {
+  const t = plain(text);
+  return plain(query).split(/\s+/).filter(Boolean).every((w) => t.includes(w));
+}

@@ -68,7 +68,9 @@ export interface Protocol {
   groups: ProtocolGroup[];
   media?: { url: string; kind: 'image' | 'video' | 'file'; name: string }[];
 }
-export interface ProtocolTemplate { id: string; title: string; groups: ProtocolGroup[]; usage: number }
+export interface ProtocolTemplate { id: string; title: string; mark?: string; groups: ProtocolGroup[]; usage: number }
+/** Шаблон в списке выбора: без полей, только их количество. */
+export interface TemplateItem { id: string; title: string; mark?: string; usage: number; fields: number }
 
 /** Число, по которому два распознавания диктовки разошлись, — врач выбирает верное. */
 export interface NumberCheck { key: string; kind: 'differs' | 'only_second' | 'unconfirmed'; options: string[] }

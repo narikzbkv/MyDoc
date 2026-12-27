@@ -17,7 +17,7 @@ export const POST = handler(async (req) => {
   }>(req);
   const text = String(b.text ?? '').trim();
   if (!text) throw new HttpError(400, 'Нет текста диктовки');
-  const fields = (b.fields ?? []).slice(0, 250).map((f) => ({
+  const fields = (b.fields ?? []).slice(0, 450).map((f) => ({
     key: String(f.key),
     label: String(f.label).slice(0, 200),
     type: String(f.type),

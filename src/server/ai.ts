@@ -263,7 +263,7 @@ export interface FillResult {
   missing: string[];
   /** Результат сверки с контрольным распознаванием; null — сверки не было. */
   checks: NumberCheck[] | null;
-  /** Фразы с числами, которые прозвучали, но не вошли ни в поля, ни в extra, — врачу на проверку. */
+  /** Прозвучавшее, но не вошедшее ни в поля, ни в extra: числа и значения, не прошедшие проверку, — врачу. */
   unplaced: string[];
 }
 
@@ -338,6 +338,29 @@ function spokenNumbers(tokens: string[]): string[] {
   return out;
 }
 
+/** Дроби, сказанные без «целых»: «пять и два» → 5,2; «ноль семьдесят один» → 0,71. */
+function spokenDecimals(quote: string): string[] {
+  const t = quote.toLowerCase().replace(/ё/g, 'е').split(/[^а-я]+/).filter(Boolean);
+  const numeral = (w?: string) => w != null && NUMERALS.some(([re]) => re.test(w));
+  /** Числительные, идущие подряд от слова i в сторону step. */
+  const run = (i: number, step: 1 | -1) => {
+    const r: string[] = [];
+    for (let k = i; numeral(t[k]); k += step) r.push(t[k]);
+    return spokenNumbers(step === 1 ? r : r.reverse());
+  };
+  const out: string[] = [];
+  t.forEach((w, i) => {
+    if (w === 'и') {
+      const [int, frac] = [run(i - 1, -1).at(-1), run(i + 1, 1)[0]];
+      if (int && frac && frac.length <= 2) out.push(`${int},${frac}`);
+    } else if (/^ноль$/.test(w)) {
+      const frac = run(i + 1, 1)[0];
+      if (frac && frac.length <= 2) out.push(`0,${frac}`);
+    }
+  });
+  return out;
+}
+
 /** Числа из диктовки, которых нет в готовом протоколе, — с окружающей фразой. Не зависит от ответа ИИ. */
 function unplacedNumbers(dictation: string, placed: string): string[] {
   const numbers = (s: string) => s.replace(/(\d)\.(\d)/g, '$1,$2').match(/\d+(?:,\d+)?/g) ?? [];
@@ -370,9 +393,17 @@ function fillBlanks(value: string, quote: string): string {
 
 /** Значение совпадает с вариантом шаблона (в т. ч. вариант с пропусками, куда вставлены продиктованные цифры). */
 function matchOption(value: string, options: string[]): string | null {
+  // Сначала точное совпадение вместе с цифрами: варианты «1.», «2.», «3.» различаются только ими.
+  const exact = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').replace(/[\s.,;]+$/, '').trim();
+  const same = options.find((o) => exact(o) === exact(value));
+  if (same) return same.trim();
+  const digits = (s: string) => s.match(/\d+/g) ?? [];
+  const said = new Set(digits(value));
   const v = norm(value);
   for (const o of options) {
     const n = norm(o);
+    // Вариант с другими цифрами («2 степени» вместо «3 степени») или из одних цифр — не тот же вариант.
+    if (!n || digits(o).some((d) => !said.has(d))) continue;
     if (v === n) return o.trim();
     const head = n.slice(0, Math.min(25, n.length));
     if (head.length >= 12 && v.startsWith(head)) return value.trim();
@@ -513,11 +544,16 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
     const w = words(quote);
     const nums = [...w, ...spokenNumbers(w)].filter((x) => /^\d/.test(x) && saidSet.has(x)).map((x) => Number(x.replace(',', '.')));
     const x = Number(n.replace(',', '.'));
+    // «Пять и два» — 5,2; «ноль семьдесят один» — 0,71: целая и дробная части названы подряд.
+    if (spokenDecimals(quote).includes(n.replace('.', ','))) return true;
     return nums.some((q) => q === x || (/(^|[^а-яё])(см|сантиметр)/i.test(quote) && Math.abs(q * 10 - x) < 0.001));
   };
   const conclusionSaid = /заключени|рекоменд/i.test(dictation);
   const allowed = new Map(fields.map((f) => [f.key, f]));
   const values: Record<string, string> = {};
+  // Врач это сказал, но значение не прошло проверку: молча не теряем, а показываем врачу.
+  const rejected = new Map<string, string>();
+  const reject = (f: FillField, quote: string) => rejected.set(f.key, `${f.label}: «${quote.trim().slice(0, 120)}»`);
   for (const v of out.values ?? []) {
     const f = allowed.get(v.key);
     const raw = String(v.value ?? '').trim();
@@ -528,10 +564,16 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
     if (f.options.length && /^не\s/i.test(raw) && !/(^|[^а-яё])(не|нет|без)([^а-яё]|$)|норм|отсутств|неизмен|хорош|правильн/i.test(quote)) continue;
     // Коэффициенты (FL/AC, HC/AC, CI) — только если врач назвал сам показатель, а не просто число.
     if (/[A-Z]{2}\/[A-Z]{2}|(^|\s)CI\s/.test(f.label) && !/[a-z]{2}|коэфф|отношен|индекс/i.test(quote)) continue;
-    if (/заключени|рекоменд/i.test(f.label) && !conclusionSaid) continue;
+    // Модель переписала все варианты сразу («справа / слева») — врач ничего не выбирал.
+    if (f.type !== 'checkbox' && f.options.length > 1 && raw.split(/\s*\/\s*/).filter((x) => matchOption(x, f.options)).length > 1 && !matchOption(raw, f.options)) continue;
+    if (/заключени|рекоменд/i.test(f.label) && !conclusionSaid) {
+      reject(f, quote);
+      continue;
+    }
     if (f.type === 'numbers') {
       const n = raw.match(/-?\d+(?:[.,]\d+)?/)?.[0].replace('.', ',');
-      if (n && saidIn(n, String(v.quote ?? ''))) values[v.key] = n;
+      if (n && saidIn(n, quote)) values[v.key] = n;
+      else if (n) reject(f, quote);
     } else if (f.type === 'checkbox' && f.options.length) {
       const picked = raw
         .split(/;\s*/)
@@ -539,6 +581,7 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
         .filter((x): x is string => Boolean(x))
         .map((x) => fillBlanks(x, String(v.quote ?? '')));
       if (picked.length) values[v.key] = picked.join(', ');
+      else reject(f, quote);
     } else if (/[a-z][а-яё]|[а-яё][a-z]/i.test(raw)) {
       // Сбой модели: латиница внутри русского слова («centralьное»). Берём вариант шаблона, прозвучавший в цитате.
       const spoken = f.options.find((o) => norm(String(v.quote ?? '')).includes(norm(o)));
@@ -555,7 +598,10 @@ async function fillOnce(source: string, fields: FillField[], lang: string): Prom
   return {
     values,
     extra,
-    unplaced: unplacedNumbers(dictation, `${Object.values(values).join(' ; ')} ; ${extra}`),
+    unplaced: [
+      ...[...rejected].filter(([k]) => !(k in values)).map(([, x]) => x),
+      ...unplacedNumbers(dictation, `${Object.values(values).join(' ; ')} ; ${extra}`),
+    ].slice(0, 30),
     discarded: (out.discarded ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 20),
     missing: fields.filter((f) => !(f.key in values)).map((f) => f.key),
   };

@@ -6,8 +6,8 @@ import { api } from '@/lib/api';
 import { tr } from '@/lib/i18n';
 import { dropDraft, isQueued, loadDraft, saveDraft } from '@/lib/offline';
 import { useApi } from '@/lib/auth';
-import { fmtDate } from '@/lib/format';
-import { EXTRA_GROUP, type NumberCheck, type Protocol, type ProtocolField, type ProtocolTemplate } from '@/lib/types';
+import { fmtDate, matches } from '@/lib/format';
+import { EXTRA_GROUP, type NumberCheck, type Protocol, type ProtocolField, type ProtocolTemplate, type TemplateItem } from '@/lib/types';
 import { Badge, Button, Card, Chip, ErrorState, Input, Loading, Notice, Row, Screen, Section, T } from '@/ui/components';
 import { colors } from '@/ui/theme';
 import { MicButton, useDictation, type VoiceState } from '@/ui/voice';
@@ -17,6 +17,7 @@ const TEXTUAL = new Set(['textarea', 'input', 'text', 'mkb', 'calc', '']);
 /** Вычисляемые поля MyDoc: в приложении заполняются текстом, подсказка задаёт формат. */
 const CALC_HINT: Record<string, string> = {
   '13': 'дата последних месячных ДД.ММ.ГГГГ, ПДР, срок беременности',
+  '3': 'длина - мм, ширина - мм, высота - мм, объем - см3',
   '17': 'длина - мм, толщина - мм, ширина - мм, объем - см3',
 };
 
@@ -35,7 +36,16 @@ function FieldEditor({ f, value, onChange, mic }: { f: ProtocolField; value: str
     );
   }
   if (f.type === 'checkbox' && f.options.length) {
-    const selected = value.split(',').map((s) => s.trim()).filter(Boolean);
+    // Запятая бывает и внутри варианта, поэтому сначала ищем варианты целиком (длинные — первыми), остальное — слова врача.
+    let rest = value;
+    const selected: string[] = [];
+    for (const o of f.options.map((x) => x.trim()).filter(Boolean).sort((a, b) => b.length - a.length)) {
+      const at = `, ${rest},`.indexOf(`, ${o},`);
+      if (at < 0) continue;
+      selected.push(o);
+      rest = `${rest.slice(0, at)}${rest.slice(at + o.length)}`;
+    }
+    selected.push(...rest.split(',').map((s) => s.trim()).filter(Boolean));
     const toggle = (o: string) => {
       const next = selected.includes(o.trim()) ? selected.filter((s) => s !== o.trim()) : [...selected, o.trim()];
       onChange(next.join(', '));
@@ -107,12 +117,20 @@ function CheckRow({ c, unit, onPick }: { c: NumberCheck; unit?: string; onPick: 
   );
 }
 
+/** Значение того же поля в прошлом протоколе: у версий одного бланка порядок полей отличается, поэтому сверяем подпись. */
+function sameField(prev: Protocol, group: string, label: string, fi: number) {
+  const fields = prev.groups.find((g) => g.name === group)?.fields ?? [];
+  return (fields[fi]?.label === label ? fields[fi] : fields.find((f) => f.label === label))?.value;
+}
+
 export default function ProtocolNew() {
   const p = useLocalSearchParams<{ patientId: string; patientName?: string; branchId: string; recordId?: string; editId?: string }>();
   const editing = Boolean(p.editId);
-  const tq = useApi<ProtocolTemplate[]>(editing ? null : '/doctor/templates');
+  const tq = useApi<TemplateItem[]>(editing ? null : '/doctor/templates?list=1');
   const eq = useApi<Protocol>(editing ? `/protocols/${p.editId}?as=doctor` : null);
   const [tpl, setTpl] = useState<ProtocolTemplate | null>(null);
+  const [search, setSearch] = useState('');
+  const [opening, setOpening] = useState<string | null>(null);
   const [values, setValues] = useState<string[][]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,10 +162,24 @@ export default function ProtocolNew() {
     setVoiceNote(null);
     setValues(draft ?? t.groups.map((g) => g.fields.map((f) => f.value ?? '')));
   };
+  /** Поля шаблона загружаются при выборе; уже открывавшийся шаблон доступен и без сети. */
+  const open = async (id: string) => {
+    if (opening) return;
+    setOpening(id);
+    setError(null);
+    try {
+      await choose(await api<ProtocolTemplate>(`/doctor/templates?id=${id}`));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOpening(null);
+    }
+  };
+  const found = (tq.data ?? []).filter((t) => matches(`${t.title} ${t.mark ?? ''}`, search));
   const previous = tpl && !editing ? (card.data?.protocols ?? []).find((x) => x.title === tpl.title) : undefined;
   const copyPrevious = () => {
     if (!tpl || !previous) return;
-    setValues(tpl.groups.map((g) => g.fields.map((f, fi) => previous.groups.find((pg) => pg.name === g.name)?.fields[fi]?.value || f.value || '')));
+    setValues(tpl.groups.map((g) => g.fields.map((f, fi) => sameField(previous, g.name, f.label, fi) || f.value || '')));
   };
   // Редактирование: структура и значения — из сохранённого протокола.
   useEffect(() => {
@@ -303,14 +335,19 @@ export default function ProtocolNew() {
             <>
               {tq.loading && !tq.data ? <Loading text="Загружаем шаблоны MyDoc…" /> : null}
               {tq.error ? <ErrorState message={tq.error} onRetry={tq.reload} /> : null}
-              {tq.data?.map((t) => (
-                <Card key={t.id} onPress={() => void choose(t)}>
+              {tq.data ? <Input icon="search" value={search} onChangeText={setSearch} placeholder="Поиск: почки, скрининг, щитовидная" autoCorrect={false} /> : null}
+              {error ? <Notice tone="warning" icon="alert" text={error} /> : null}
+              {found.map((t) => (
+                <Card key={t.id} onPress={() => void open(t.id)}>
                   <T variant="h3">{t.title}</T>
                   <Row>
-                    <Badge label={tr('{0} полей', t.groups.reduce((n, g) => n + g.fields.length, 0))} tone="info" />
+                    <Badge label={tr('{0} полей', t.fields)} tone="info" />
+                    {t.mark ? <Badge label={t.mark} tone="success" /> : null}
+                    {opening === t.id ? <T variant="small">Открываем…</T> : null}
                   </Row>
                 </Card>
               ))}
+              {tq.data && !found.length ? <T variant="small">Шаблон не найден. Измените запрос.</T> : null}
             </>
           ) : tpl ? (
             <>
@@ -371,7 +408,7 @@ export default function ProtocolNew() {
               {unplaced.length ? (
                 <Section title={tr('Прозвучало, но не вошло: {0}', unplaced.length)}>
                   <Card tone={colors.warningSoft} style={{ gap: 6 }}>
-                    <T variant="small">Эти числа есть в диктовке, но их нет в протоколе. Проверьте, нужны ли они.</T>
+                    <T variant="small">Это есть в диктовке, но не попало в протокол. Проверьте, нужно ли это.</T>
                     {unplaced.map((u, i) => (
                       <T key={i} variant="small">• {u}</T>
                     ))}
